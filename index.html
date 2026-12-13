@@ -281,7 +281,7 @@
 
   <div class="hud-top">
     <div class="pill" id="hud-info">
-      <strong id="active-tier-label">Tier: Auto → Towns</strong>
+      <strong id="active-tier-label">Tier: Auto → COUNTY (L6)</strong>
       <span id="zoom-readout">Zoom: — · Tap polygon for info</span>
     </div>
     <div class="top-actions">
@@ -331,16 +331,16 @@
     <div class="section">
       <div class="section-title">Auto-Zoom Cutoffs (Min Zoom)</div>
       <div class="threshold-grid">
-        <label for="z-state">States / Provinces</label>
+        <label for="z-state">States (L4)</label>
         <input type="number" id="z-state" step="0.5" min="2" max="12" value="4.5" />
 
-        <label for="z-county">Counties</label>
+        <label for="z-county">Counties (L6)</label>
         <input type="number" id="z-county" step="0.5" min="4" max="14" value="7.5" />
 
-        <label for="z-town">Towns / Municipalities</label>
+        <label for="z-town">Towns (L8)</label>
         <input type="number" id="z-town" step="0.5" min="7" max="16" value="10.0" />
 
-        <label for="z-parcel">Parcels (Micro View)</label>
+        <label for="z-parcel">Parcels (Micro)</label>
         <input type="number" id="z-parcel" step="0.5" min="11" max="18" value="13.8" />
       </div>
     </div>
@@ -373,11 +373,11 @@
 
   <script>
     const ATLAS_PALETTE = [
-      '#F4B6C2', // Soft Rose
-      '#F9E79F', // Warm Buff / Yellow
-      '#B7E1CD', // Sage / Mint
-      '#FAD7A0', // Apricot / Peach
-      '#D7BDE2'  // Pale Lavender
+      '#F4B6C2',
+      '#F9E79F',
+      '#B7E1CD',
+      '#FAD7A0',
+      '#D7BDE2'
     ];
 
     const OVERPASS_ENDPOINTS = [
@@ -385,7 +385,7 @@
       'https://overpass.kumi.systems/api/interpreter'
     ];
 
-    const FALLBACK_CENTER = [-72.9279, 41.3083]; // New Haven / CT shoreline fallback
+    const FALLBACK_CENTER = [-72.9279, 41.3083];
     const STORAGE_PARCEL_URL_KEY = 'zoom_atlas_parcel_url_v1';
     const featureCache = new Map();
 
@@ -571,11 +571,82 @@
       };
     }
 
+    // Stitches OSM relation way segments end-to-end into closed polygon rings
+    function stitchOuterWaysToPolygons(members) {
+      const segments = [];
+      for (const m of (members || [])) {
+        if (m.type === 'way' && m.role === 'outer' && Array.isArray(m.geometry) && m.geometry.length >= 2) {
+          segments.push(m.geometry.map((pt) => [pt.lon, pt.lat]));
+        }
+      }
+
+      const polygons = [];
+      const used = new Array(segments.length).fill(false);
+
+      const samePt = (a, b) => Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7;
+
+      for (let i = 0; i < segments.length; i++) {
+        if (used[i]) continue;
+        used[i] = true;
+        let chain = segments[i].slice();
+
+        let extended = true;
+        while (extended) {
+          extended = false;
+          const start = chain[0];
+          const end = chain[chain.length - 1];
+          if (samePt(start, end) && chain.length >= 4) break;
+
+          for (let j = 0; j < segments.length; j++) {
+            if (used[j]) continue;
+            const seg = segments[j];
+            const sStart = seg[0];
+            const sEnd = seg[seg.length - 1];
+
+            if (samePt(end, sStart)) {
+              chain = chain.concat(seg.slice(1));
+              used[j] = true;
+              extended = true;
+              break;
+            } else if (samePt(end, sEnd)) {
+              chain = chain.concat(seg.slice().reverse().slice(1));
+              used[j] = true;
+              extended = true;
+              break;
+            } else if (samePt(start, sEnd)) {
+              chain = seg.slice(0, -1).concat(chain);
+              used[j] = true;
+              extended = true;
+              break;
+            } else if (samePt(start, sStart)) {
+              chain = seg.slice().reverse().slice(0, -1).concat(chain);
+              used[j] = true;
+              extended = true;
+              break;
+            }
+          }
+        }
+
+        if (chain.length >= 3) {
+          const first = chain[0];
+          const last = chain[chain.length - 1];
+          if (!samePt(first, last)) {
+            chain.push([first[0], first[1]]);
+          }
+          if (chain.length >= 4) {
+            polygons.push([chain]);
+          }
+        }
+      }
+
+      return polygons;
+    }
+
     const map = new maplibregl.Map({
       container: 'map',
       style: buildBaseStyle(state.basemap),
       center: FALLBACK_CENTER,
-      zoom: 10.5
+      zoom: 8.5
     });
 
     function getEffectiveTier(zoom) {
@@ -624,8 +695,8 @@
           source: 'overpass-boundaries',
           paint: {
             'line-color': '#37474f',
-            'line-width': 1.25,
-            'line-opacity': 0.85
+            'line-width': 1.5,
+            'line-opacity': 0.9
           }
         });
       }
@@ -666,7 +737,7 @@
       let lastErr = null;
       for (const endpoint of OVERPASS_ENDPOINTS) {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 12000);
+        const timer = setTimeout(() => controller.abort(), 9000);
         try {
           const resp = await fetch(endpoint, {
             method: 'POST',
@@ -688,7 +759,7 @@
     let fetchTimer = null;
     function scheduleDataRefresh(force = false) {
       clearTimeout(fetchTimer);
-      fetchTimer = setTimeout(() => refreshBoundariesAndParcels(force), 500);
+      fetchTimer = setTimeout(() => refreshBoundariesAndParcels(force), 450);
     }
 
     async function refreshBoundariesAndParcels(force = false) {
@@ -697,15 +768,17 @@
 
       const zoom = map.getZoom();
       const tier = getEffectiveTier(zoom);
+      const adminLevel = tierToAdminLevel(tier);
       const bounds = map.getBounds();
-      // Round to ~0.02 deg (~2 km) so small pans hit cache quickly
-      const s = (Math.floor(bounds.getSouth() * 50) / 50).toFixed(2);
-      const w = (Math.floor(bounds.getWest() * 50) / 50).toFixed(2);
-      const n = (Math.ceil(bounds.getNorth() * 50) / 50).toFixed(2);
-      const e = (Math.ceil(bounds.getEast() * 50) / 50).toFixed(2);
 
+      const s = (Math.floor(bounds.getSouth() * 20) / 20).toFixed(2);
+      const w = (Math.floor(bounds.getWest() * 20) / 20).toFixed(2);
+      const n = (Math.ceil(bounds.getNorth() * 20) / 20).toFixed(2);
+      const e = (Math.ceil(bounds.getEast() * 20) / 20).toFixed(2);
+
+      const levelBadge = adminLevel ? ` (L${adminLevel})` : '';
       document.getElementById('active-tier-label').textContent =
-        `Tier: ${state.tierMode === 'auto' ? 'Auto → ' : ''}${tier.toUpperCase()}`;
+        `Tier: ${state.tierMode === 'auto' ? 'Auto → ' : ''}${tier.toUpperCase()}${levelBadge}`;
       document.getElementById('zoom-readout').textContent =
         `Zoom: ${zoom.toFixed(1)} · Tap polygon for info`;
 
@@ -765,7 +838,6 @@
       map.setLayoutProperty('boundary-fill', 'visibility', 'visible');
       map.setLayoutProperty('boundary-outline', 'visibility', 'visible');
 
-      const adminLevel = tierToAdminLevel(tier);
       const queryKey = `admin:${adminLevel}:${w},${s},${e},${n}`;
       if (!force && queryKey === state.lastQueryKey) return;
       state.lastQueryKey = queryKey;
@@ -774,12 +846,12 @@
         const cached = featureCache.get(queryKey);
         map.getSource('overpass-boundaries').setData(cached);
         document.getElementById('tier-status').textContent =
-          `Showing ${cached.features.length} ${tier} polygons (cached).`;
+          `Showing ${cached.features.length} ${tier} (L${adminLevel}) polygons (cached).`;
         return;
       }
 
       const overpassQuery = `
-        [out:json][timeout:12];
+        [out:json][timeout:10];
         (
           relation["boundary"="administrative"]["admin_level"="${adminLevel}"](${s},${w},${n},${e});
         );
@@ -795,19 +867,8 @@
         const features = [];
         for (const el of (data.elements || [])) {
           if (el.type !== 'relation' || !Array.isArray(el.members)) continue;
-          const outerRings = [];
-          for (const m of el.members) {
-            if (m.type === 'way' && m.role === 'outer' && Array.isArray(m.geometry) && m.geometry.length >= 3) {
-              const ring = m.geometry.map((pt) => [pt.lon, pt.lat]);
-              const first = ring[0];
-              const last = ring[ring.length - 1];
-              if (first[0] !== last[0] || first[1] !== last[1]) {
-                ring.push([first[0], first[1]]);
-              }
-              outerRings.push([ring]);
-            }
-          }
-          if (outerRings.length > 0) {
+          const polys = stitchOuterWaysToPolygons(el.members);
+          if (polys.length > 0) {
             features.push({
               type: 'Feature',
               id: el.id,
@@ -818,7 +879,7 @@
               },
               geometry: {
                 type: 'MultiPolygon',
-                coordinates: outerRings
+                coordinates: polys
               }
             });
           }
@@ -828,10 +889,10 @@
         featureCache.set(queryKey, colored);
         map.getSource('overpass-boundaries').setData(colored);
         document.getElementById('tier-status').textContent =
-          `Showing ${colored.features.length} ${tier} boundary polygons.`;
+          `Showing ${colored.features.length} ${tier} (L${adminLevel}) polygons.`;
       } catch (err) {
         document.getElementById('tier-status').textContent =
-          `Boundary query timed out or busy — zoom/pan again or retry.`;
+          `Boundary query timed out or busy — pan/zoom again or retry.`;
       }
     }
 
@@ -844,7 +905,7 @@
           (pos) => {
             map.flyTo({
               center: [pos.coords.longitude, pos.coords.latitude],
-              zoom: 11.2,
+              zoom: Math.max(map.getZoom(), 8.5),
               essential: true
             });
           },
@@ -865,7 +926,7 @@
         f.properties.OWNER ||
         f.properties.OBJECTID ||
         'Feature';
-      const extra = f.properties.admin_level ? ` (admin_level ${f.properties.admin_level})` : '';
+      const extra = f.properties.admin_level ? ` · admin_level ${f.properties.admin_level}` : '';
       new maplibregl.Popup()
         .setLngLat(e.lngLat)
         .setHTML(`<strong>${String(name)}</strong>${extra}`)
@@ -881,7 +942,7 @@
         (pos) => {
           map.flyTo({
             center: [pos.coords.longitude, pos.coords.latitude],
-            zoom: Math.max(map.getZoom(), 11.5)
+            zoom: Math.max(map.getZoom(), 9.0)
           });
         },
         (err) => {
@@ -891,7 +952,6 @@
       );
     });
 
-    // Drawer open/close helpers (Controls button, Done button, tap outside, Escape key)
     const drawer = document.getElementById('controls-drawer');
     const toggleBtn = document.getElementById('toggle-drawer-btn');
     const closeBtn = document.getElementById('close-drawer-btn');
