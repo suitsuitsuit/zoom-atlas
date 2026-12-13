@@ -117,19 +117,32 @@
     }
 
     .diag-text {
-      background: rgba(252, 250, 245, 0.9);
+      pointer-events: auto;
+      background: rgba(252, 250, 245, 0.94);
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 4px 9px;
+      padding: 5px 10px;
       font-size: 11px;
+      line-height: 1.35;
       color: var(--text-main);
       box-shadow: 0 4px 14px rgba(15, 23, 30, 0.08);
       max-width: 100%;
+      white-space: normal;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
       overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .diag-text.expanded {
+      display: block;
+      -webkit-line-clamp: unset;
+      max-height: 36dvh;
+      overflow-y: auto;
+      word-break: break-word;
     }
 
     .drawer {
@@ -156,7 +169,7 @@
 
     @media (min-width: 768px) {
       .drawer {
-        top: calc(98px + env(safe-area-inset-top));
+        top: calc(108px + env(safe-area-inset-top));
         bottom: auto;
         width: 350px;
       }
@@ -319,7 +332,7 @@
   </div>
 
   <div class="diag-banner" aria-live="polite">
-    <div class="diag-text" id="main-diag">Status: Initializing map…</div>
+    <div class="diag-text" id="main-diag" title="Tap to expand or collapse full diagnostic">Status: Initializing map…</div>
   </div>
 
   <div class="drawer" id="controls-drawer" role="dialog" aria-label="Map Controls">
@@ -401,7 +414,7 @@
   </div>
 
   <div class="attribution-note">
-    Rev 4 · © OpenStreetMap contributors · OpenFreeMap / Esri
+    Rev 5 · © OpenStreetMap contributors · OpenFreeMap / Esri
   </div>
 
   <script>
@@ -439,9 +452,17 @@
 
     document.getElementById('parcel-url-input').value = state.parcelUrl;
 
+    const mainDiagEl = document.getElementById('main-diag');
+    mainDiagEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      mainDiagEl.classList.toggle('expanded');
+    });
+
     function setDiagnostic(msg) {
-      document.getElementById('main-diag').textContent = msg;
-      document.getElementById('tier-status').textContent = msg;
+      const stamp = new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      const formatted = `[${stamp}] ${msg}`;
+      mainDiagEl.textContent = formatted;
+      document.getElementById('tier-status').textContent = formatted;
     }
 
     function buildBaseStyle(mode) {
@@ -609,8 +630,6 @@
       };
     }
 
-    // Builds closed polygon rings where connected outer ways close, and also returns
-    // any remaining open way segments as LineString features so partial coastal lines still show.
     function extractPolygonsAndOpenLines(el, adminLevel) {
       const name = (el.tags && (el.tags.name || el.tags['name:en'])) || `Region ${el.id}`;
       const segments = [];
@@ -823,12 +842,12 @@
     }
 
     async function fetchOverpassWithFallback(overpassQuery, statusPrefix) {
-      let lastErr = null;
+      const errors = [];
       for (let i = 0; i < OVERPASS_ENDPOINTS.length; i++) {
         const ep = OVERPASS_ENDPOINTS[i];
-        setDiagnostic(`${statusPrefix} via ${ep.label} (${i + 1}/${OVERPASS_ENDPOINTS.length})…`);
+        setDiagnostic(`${statusPrefix} via ${ep.label} (${i + 1}/${OVERPASS_ENDPOINTS.length}, 22s max)…`);
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 14000);
+        const timer = setTimeout(() => controller.abort(), 22000);
         try {
           const resp = await fetch(ep.url, {
             method: 'POST',
@@ -841,10 +860,13 @@
           return await resp.json();
         } catch (err) {
           clearTimeout(timer);
-          lastErr = err;
+          const detail = err && err.name === 'AbortError'
+            ? 'aborted after 22s timeout'
+            : ((err && err.message) || 'network error');
+          errors.push(`${ep.label}: ${detail}`);
         }
       }
-      throw lastErr || new Error('All Overpass endpoints failed');
+      throw new Error(errors.join(' | '));
     }
 
     let fetchTimer = null;
@@ -943,7 +965,7 @@
       }
 
       const overpassQuery = `
-        [out:json][timeout:16];
+        [out:json][timeout:22];
         (
           relation["boundary"="administrative"]["admin_level"="${adminLevel}"](${s},${w},${n},${e});
         );
@@ -977,8 +999,7 @@
           `L${adminLevel}: ${coloredPolys.features.length} polys, ${rawLines.length} open border lines (${(data.elements || []).length} rels).`
         );
       } catch (err) {
-        const reason = err && err.name === 'AbortError' ? 'timeout' : (err && err.message) || 'error';
-        setDiagnostic(`Overpass ${reason} on L${adminLevel} — tap Refresh Borders Now or pan/zoom.`);
+        setDiagnostic(`Overpass failed on L${adminLevel}: ${err.message}`);
       }
     }
 
