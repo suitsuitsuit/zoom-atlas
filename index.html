@@ -12,7 +12,7 @@
 
   <style>
     :root {
-      --bg-panel: rgba(252, 250, 245, 0.94);
+      --bg-panel: rgba(252, 250, 245, 0.95);
       --text-main: #1b242b;
       --text-muted: #55626d;
       --border: rgba(27, 36, 43, 0.14);
@@ -133,6 +133,32 @@
         bottom: auto;
         width: 350px;
       }
+    }
+
+    .drawer-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .drawer-title {
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .close-drawer-btn {
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.85);
+      color: var(--text-main);
+      border-radius: 9px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 32px;
     }
 
     .section {
@@ -264,7 +290,12 @@
     </div>
   </div>
 
-  <div class="drawer" id="controls-drawer">
+  <div class="drawer" id="controls-drawer" role="dialog" aria-label="Map Controls">
+    <div class="drawer-header">
+      <span class="drawer-title">Map Controls</span>
+      <button class="close-drawer-btn" id="close-drawer-btn" type="button">Done ✕</button>
+    </div>
+
     <div class="section">
       <div class="section-title">Base Map</div>
       <div class="seg-grid" id="basemap-controls">
@@ -341,7 +372,6 @@
   </div>
 
   <script>
-    // Muted non-blue atlas palette (blue is avoided so water stays distinct)
     const ATLAS_PALETTE = [
       '#F4B6C2', // Soft Rose
       '#F9E79F', // Warm Buff / Yellow
@@ -350,8 +380,14 @@
       '#D7BDE2'  // Pale Lavender
     ];
 
+    const OVERPASS_ENDPOINTS = [
+      'https://overpass-api.de/api/interpreter',
+      'https://overpass.kumi.systems/api/interpreter'
+    ];
+
     const FALLBACK_CENTER = [-72.9279, 41.3083]; // New Haven / CT shoreline fallback
     const STORAGE_PARCEL_URL_KEY = 'zoom_atlas_parcel_url_v1';
+    const featureCache = new Map();
 
     const state = {
       basemap: 'streets',
@@ -626,10 +662,33 @@
       }
     }
 
+    async function fetchOverpassWithFallback(overpassQuery) {
+      let lastErr = null;
+      for (const endpoint of OVERPASS_ENDPOINTS) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 12000);
+        try {
+          const resp = await fetch(endpoint, {
+            method: 'POST',
+            body: 'data=' + encodeURIComponent(overpassQuery),
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            signal: controller.signal
+          });
+          clearTimeout(timer);
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          return await resp.json();
+        } catch (err) {
+          clearTimeout(timer);
+          lastErr = err;
+        }
+      }
+      throw lastErr || new Error('All Overpass endpoints failed');
+    }
+
     let fetchTimer = null;
     function scheduleDataRefresh(force = false) {
       clearTimeout(fetchTimer);
-      fetchTimer = setTimeout(() => refreshBoundariesAndParcels(force), 350);
+      fetchTimer = setTimeout(() => refreshBoundariesAndParcels(force), 500);
     }
 
     async function refreshBoundariesAndParcels(force = false) {
@@ -639,10 +698,11 @@
       const zoom = map.getZoom();
       const tier = getEffectiveTier(zoom);
       const bounds = map.getBounds();
-      const s = bounds.getSouth().toFixed(3);
-      const w = bounds.getWest().toFixed(3);
-      const n = bounds.getNorth().toFixed(3);
-      const e = bounds.getEast().toFixed(3);
+      // Round to ~0.02 deg (~2 km) so small pans hit cache quickly
+      const s = (Math.floor(bounds.getSouth() * 50) / 50).toFixed(2);
+      const w = (Math.floor(bounds.getWest() * 50) / 50).toFixed(2);
+      const n = (Math.ceil(bounds.getNorth() * 50) / 50).toFixed(2);
+      const e = (Math.ceil(bounds.getEast() * 50) / 50).toFixed(2);
 
       document.getElementById('active-tier-label').textContent =
         `Tier: ${state.tierMode === 'auto' ? 'Auto → ' : ''}${tier.toUpperCase()}`;
@@ -665,6 +725,14 @@
         if (!force && pKey === state.lastQueryKey) return;
         state.lastQueryKey = pKey;
 
+        if (featureCache.has(pKey)) {
+          const cached = featureCache.get(pKey);
+          map.getSource('parcel-source').setData(cached);
+          document.getElementById('tier-status').textContent =
+            `Showing ${cached.features.length} parcels (cached).`;
+          return;
+        }
+
         try {
           const url = new URL(`${state.parcelUrl.replace(/\/$/, '')}/query`);
           url.searchParams.set('where', '1=1');
@@ -681,6 +749,7 @@
           if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
           const rawGeo = await resp.json();
           const colored = assignAtlasColors(rawGeo.features || [], 'OBJECTID');
+          featureCache.set(pKey, colored);
           map.getSource('parcel-source').setData(colored);
           document.getElementById('tier-status').textContent =
             `Loaded ${colored.features.length} parcels in view.`;
@@ -701,8 +770,16 @@
       if (!force && queryKey === state.lastQueryKey) return;
       state.lastQueryKey = queryKey;
 
+      if (featureCache.has(queryKey)) {
+        const cached = featureCache.get(queryKey);
+        map.getSource('overpass-boundaries').setData(cached);
+        document.getElementById('tier-status').textContent =
+          `Showing ${cached.features.length} ${tier} polygons (cached).`;
+        return;
+      }
+
       const overpassQuery = `
-        [out:json][timeout:15];
+        [out:json][timeout:12];
         (
           relation["boundary"="administrative"]["admin_level"="${adminLevel}"](${s},${w},${n},${e});
         );
@@ -711,16 +788,9 @@
 
       try {
         document.getElementById('tier-status').textContent =
-          `Loading ${tier} (admin_level=${adminLevel}) boundaries...`;
+          `Fetching ${tier} (admin_level=${adminLevel}) borders...`;
 
-        const resp = await fetch('https://overpass-api.de/api/interpreter', {
-          method: 'POST',
-          body: 'data=' + encodeURIComponent(overpassQuery),
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
-        });
-
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const data = await resp.json();
+        const data = await fetchOverpassWithFallback(overpassQuery);
 
         const features = [];
         for (const el of (data.elements || [])) {
@@ -755,12 +825,13 @@
         }
 
         const colored = assignAtlasColors(features, 'name');
+        featureCache.set(queryKey, colored);
         map.getSource('overpass-boundaries').setData(colored);
         document.getElementById('tier-status').textContent =
           `Showing ${colored.features.length} ${tier} boundary polygons.`;
       } catch (err) {
         document.getElementById('tier-status').textContent =
-          `Boundary load issue: ${err.message}`;
+          `Boundary query timed out or busy — zoom/pan again or retry.`;
       }
     }
 
@@ -820,11 +891,37 @@
       );
     });
 
+    // Drawer open/close helpers (Controls button, Done button, tap outside, Escape key)
     const drawer = document.getElementById('controls-drawer');
     const toggleBtn = document.getElementById('toggle-drawer-btn');
-    toggleBtn.addEventListener('click', () => {
-      const open = drawer.classList.toggle('open');
-      toggleBtn.setAttribute('aria-expanded', String(open));
+    const closeBtn = document.getElementById('close-drawer-btn');
+
+    function setDrawerOpen(isOpen) {
+      drawer.classList.toggle('open', isOpen);
+      toggleBtn.setAttribute('aria-expanded', String(isOpen));
+    }
+
+    toggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setDrawerOpen(!drawer.classList.contains('open'));
+    });
+
+    closeBtn.addEventListener('click', () => setDrawerOpen(false));
+
+    drawer.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+
+    document.addEventListener('click', () => {
+      if (drawer.classList.contains('open')) {
+        setDrawerOpen(false);
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && drawer.classList.contains('open')) {
+        setDrawerOpen(false);
+      }
     });
 
     document.querySelectorAll('#basemap-controls .chip-btn').forEach((btn) => {
