@@ -60,7 +60,7 @@
       padding: 8px 12px;
       font-size: 13px;
       line-height: 1.25;
-      max-width: 62vw;
+      max-width: 58vw;
     }
 
     .pill strong {
@@ -105,12 +105,39 @@
       transform: scale(0.98);
     }
 
+    .diag-banner {
+      position: fixed;
+      top: calc(66px + env(safe-area-inset-top));
+      left: calc(12px + env(safe-area-inset-left));
+      right: calc(12px + env(safe-area-inset-right));
+      z-index: 9;
+      pointer-events: none;
+      display: flex;
+      justify-content: flex-start;
+    }
+
+    .diag-text {
+      background: rgba(252, 250, 245, 0.9);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 4px 9px;
+      font-size: 11px;
+      color: var(--text-main);
+      box-shadow: 0 4px 14px rgba(15, 23, 30, 0.08);
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
     .drawer {
       position: fixed;
       right: calc(12px + env(safe-area-inset-right));
-      bottom: calc(32px + env(safe-area-inset-bottom));
+      bottom: calc(36px + env(safe-area-inset-bottom));
       width: min(360px, calc(100vw - 24px));
-      max-height: min(72dvh, 640px);
+      max-height: min(70dvh, 620px);
       overflow-y: auto;
       background: var(--bg-panel);
       backdrop-filter: blur(14px);
@@ -129,7 +156,7 @@
 
     @media (min-width: 768px) {
       .drawer {
-        top: calc(68px + env(safe-area-inset-top));
+        top: calc(98px + env(safe-area-inset-top));
         bottom: auto;
         width: 350px;
       }
@@ -261,7 +288,8 @@
       left: calc(12px + env(safe-area-inset-left));
       bottom: calc(8px + env(safe-area-inset-bottom));
       z-index: 9;
-      background: rgba(255, 255, 255, 0.85);
+      background: rgba(255, 255, 255, 0.88);
+      border: 1px solid var(--border);
       padding: 3px 8px;
       border-radius: 8px;
       font-size: 10px;
@@ -290,6 +318,10 @@
     </div>
   </div>
 
+  <div class="diag-banner" aria-live="polite">
+    <div class="diag-text" id="main-diag">Status: Initializing map…</div>
+  </div>
+
   <div class="drawer" id="controls-drawer" role="dialog" aria-label="Map Controls">
     <div class="drawer-header">
       <span class="drawer-title">Map Controls</span>
@@ -316,6 +348,7 @@
         <button class="chip-btn" data-tier="town">Towns</button>
         <button class="chip-btn" data-tier="parcel">Parcels</button>
       </div>
+      <button class="small-btn" id="refresh-borders-btn" type="button">Refresh Borders Now</button>
       <div class="status-msg" id="tier-status">Auto switches based on zoom thresholds below.</div>
     </div>
 
@@ -353,7 +386,7 @@
         id="parcel-url-input"
         placeholder="https://.../FeatureServer/0"
       />
-      <button class="small-btn" id="apply-parcel-url-btn">Save &amp; Load Parcel URL</button>
+      <button class="small-btn" id="apply-parcel-url-btn" type="button">Save &amp; Load Parcel URL</button>
     </div>
 
     <div class="section">
@@ -368,7 +401,7 @@
   </div>
 
   <div class="attribution-note">
-    © OpenStreetMap contributors · Basemaps: OpenFreeMap / Esri
+    Rev 4 · © OpenStreetMap contributors · OpenFreeMap / Esri
   </div>
 
   <script>
@@ -381,8 +414,8 @@
     ];
 
     const OVERPASS_ENDPOINTS = [
-      'https://overpass-api.de/api/interpreter',
-      'https://overpass.kumi.systems/api/interpreter'
+      { label: 'overpass-api.de', url: 'https://overpass-api.de/api/interpreter' },
+      { label: 'kumi.systems', url: 'https://overpass.kumi.systems/api/interpreter' }
     ];
 
     const FALLBACK_CENTER = [-72.9279, 41.3083];
@@ -405,6 +438,11 @@
     };
 
     document.getElementById('parcel-url-input').value = state.parcelUrl;
+
+    function setDiagnostic(msg) {
+      document.getElementById('main-diag').textContent = msg;
+      document.getElementById('tier-status').textContent = msg;
+    }
 
     function buildBaseStyle(mode) {
       const sources = {
@@ -571,18 +609,21 @@
       };
     }
 
-    // Stitches OSM relation way segments end-to-end into closed polygon rings
-    function stitchOuterWaysToPolygons(members) {
+    // Builds closed polygon rings where connected outer ways close, and also returns
+    // any remaining open way segments as LineString features so partial coastal lines still show.
+    function extractPolygonsAndOpenLines(el, adminLevel) {
+      const name = (el.tags && (el.tags.name || el.tags['name:en'])) || `Region ${el.id}`;
       const segments = [];
-      for (const m of (members || [])) {
+
+      for (const m of (el.members || [])) {
         if (m.type === 'way' && m.role === 'outer' && Array.isArray(m.geometry) && m.geometry.length >= 2) {
           segments.push(m.geometry.map((pt) => [pt.lon, pt.lat]));
         }
       }
 
       const polygons = [];
+      const openLines = [];
       const used = new Array(segments.length).fill(false);
-
       const samePt = (a, b) => Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7;
 
       for (let i = 0; i < segments.length; i++) {
@@ -627,19 +668,46 @@
           }
         }
 
-        if (chain.length >= 3) {
-          const first = chain[0];
-          const last = chain[chain.length - 1];
-          if (!samePt(first, last)) {
-            chain.push([first[0], first[1]]);
-          }
-          if (chain.length >= 4) {
-            polygons.push([chain]);
-          }
+        const first = chain[0];
+        const last = chain[chain.length - 1];
+        if (chain.length >= 4 && samePt(first, last)) {
+          polygons.push([chain]);
+        } else if (chain.length >= 2) {
+          openLines.push({
+            type: 'Feature',
+            id: `${el.id}-open-${i}`,
+            properties: {
+              id: el.id,
+              name,
+              admin_level: adminLevel,
+              _atlasColor: ATLAS_PALETTE[hashString(name) % ATLAS_PALETTE.length]
+            },
+            geometry: {
+              type: 'LineString',
+              coordinates: chain
+            }
+          });
         }
       }
 
-      return polygons;
+      const polyFeatures = [];
+      if (polygons.length > 0) {
+        polyFeatures.push({
+          type: 'Feature',
+          id: el.id,
+          properties: {
+            id: el.id,
+            name,
+            admin_level: adminLevel
+          },
+          geometry: {
+            type: 'MultiPolygon',
+            coordinates: polygons
+          }
+        });
+      }
+
+      return { polyFeatures, openLines };
     }
 
     const map = new maplibregl.Map({
@@ -676,6 +744,13 @@
         });
       }
 
+      if (!map.getSource('overpass-open-lines')) {
+        map.addSource('overpass-open-lines', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: [] }
+        });
+      }
+
       if (!map.getLayer('boundary-fill')) {
         map.addLayer({
           id: 'boundary-fill',
@@ -697,6 +772,20 @@
             'line-color': '#37474f',
             'line-width': 1.5,
             'line-opacity': 0.9
+          }
+        });
+      }
+
+      if (!map.getLayer('boundary-open-lines')) {
+        map.addLayer({
+          id: 'boundary-open-lines',
+          type: 'line',
+          source: 'overpass-open-lines',
+          paint: {
+            'line-color': '#455a64',
+            'line-width': 1.5,
+            'line-dasharray': [3, 2],
+            'line-opacity': 0.85
           }
         });
       }
@@ -733,13 +822,15 @@
       }
     }
 
-    async function fetchOverpassWithFallback(overpassQuery) {
+    async function fetchOverpassWithFallback(overpassQuery, statusPrefix) {
       let lastErr = null;
-      for (const endpoint of OVERPASS_ENDPOINTS) {
+      for (let i = 0; i < OVERPASS_ENDPOINTS.length; i++) {
+        const ep = OVERPASS_ENDPOINTS[i];
+        setDiagnostic(`${statusPrefix} via ${ep.label} (${i + 1}/${OVERPASS_ENDPOINTS.length})…`);
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 9000);
+        const timer = setTimeout(() => controller.abort(), 14000);
         try {
-          const resp = await fetch(endpoint, {
+          const resp = await fetch(ep.url, {
             method: 'POST',
             body: 'data=' + encodeURIComponent(overpassQuery),
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -759,7 +850,7 @@
     let fetchTimer = null;
     function scheduleDataRefresh(force = false) {
       clearTimeout(fetchTimer);
-      fetchTimer = setTimeout(() => refreshBoundariesAndParcels(force), 450);
+      fetchTimer = setTimeout(() => refreshBoundariesAndParcels(force), 400);
     }
 
     async function refreshBoundariesAndParcels(force = false) {
@@ -785,12 +876,12 @@
       if (tier === 'parcel') {
         map.setLayoutProperty('boundary-fill', 'visibility', 'none');
         map.setLayoutProperty('boundary-outline', 'visibility', 'none');
+        map.setLayoutProperty('boundary-open-lines', 'visibility', 'none');
         map.setLayoutProperty('parcel-fill', 'visibility', 'visible');
         map.setLayoutProperty('parcel-outline', 'visibility', 'visible');
 
         if (!state.parcelUrl) {
-          document.getElementById('tier-status').textContent =
-            'Parcel view active: paste an ArcGIS FeatureServer URL in Controls to view parcels.';
+          setDiagnostic('Parcel tier active: add ArcGIS FeatureServer URL in Controls.');
           return;
         }
 
@@ -801,12 +892,12 @@
         if (featureCache.has(pKey)) {
           const cached = featureCache.get(pKey);
           map.getSource('parcel-source').setData(cached);
-          document.getElementById('tier-status').textContent =
-            `Showing ${cached.features.length} parcels (cached).`;
+          setDiagnostic(`Cached: ${cached.features.length} parcels in view.`);
           return;
         }
 
         try {
+          setDiagnostic('Fetching parcels from ArcGIS FeatureServer…');
           const url = new URL(`${state.parcelUrl.replace(/\/$/, '')}/query`);
           url.searchParams.set('where', '1=1');
           url.searchParams.set('geometry', `${w},${s},${e},${n}`);
@@ -824,11 +915,9 @@
           const colored = assignAtlasColors(rawGeo.features || [], 'OBJECTID');
           featureCache.set(pKey, colored);
           map.getSource('parcel-source').setData(colored);
-          document.getElementById('tier-status').textContent =
-            `Loaded ${colored.features.length} parcels in view.`;
+          setDiagnostic(`Loaded ${colored.features.length} parcels in view.`);
         } catch (err) {
-          document.getElementById('tier-status').textContent =
-            `Parcel load error: ${err.message}`;
+          setDiagnostic(`Parcel error: ${err.message}`);
         }
         return;
       }
@@ -837,6 +926,7 @@
       map.setLayoutProperty('parcel-outline', 'visibility', 'none');
       map.setLayoutProperty('boundary-fill', 'visibility', 'visible');
       map.setLayoutProperty('boundary-outline', 'visibility', 'visible');
+      map.setLayoutProperty('boundary-open-lines', 'visibility', 'visible');
 
       const queryKey = `admin:${adminLevel}:${w},${s},${e},${n}`;
       if (!force && queryKey === state.lastQueryKey) return;
@@ -844,14 +934,16 @@
 
       if (featureCache.has(queryKey)) {
         const cached = featureCache.get(queryKey);
-        map.getSource('overpass-boundaries').setData(cached);
-        document.getElementById('tier-status').textContent =
-          `Showing ${cached.features.length} ${tier} (L${adminLevel}) polygons (cached).`;
+        map.getSource('overpass-boundaries').setData(cached.polys);
+        map.getSource('overpass-open-lines').setData(cached.lines);
+        setDiagnostic(
+          `Cached L${adminLevel}: ${cached.polys.features.length} polys, ${cached.lines.features.length} open lines.`
+        );
         return;
       }
 
       const overpassQuery = `
-        [out:json][timeout:10];
+        [out:json][timeout:16];
         (
           relation["boundary"="administrative"]["admin_level"="${adminLevel}"](${s},${w},${n},${e});
         );
@@ -859,45 +951,40 @@
       `;
 
       try {
-        document.getElementById('tier-status').textContent =
-          `Fetching ${tier} (admin_level=${adminLevel}) borders...`;
+        const data = await fetchOverpassWithFallback(
+          overpassQuery,
+          `Querying ${tier} (L${adminLevel})`
+        );
 
-        const data = await fetchOverpassWithFallback(overpassQuery);
+        const rawPolys = [];
+        const rawLines = [];
 
-        const features = [];
         for (const el of (data.elements || [])) {
           if (el.type !== 'relation' || !Array.isArray(el.members)) continue;
-          const polys = stitchOuterWaysToPolygons(el.members);
-          if (polys.length > 0) {
-            features.push({
-              type: 'Feature',
-              id: el.id,
-              properties: {
-                id: el.id,
-                name: (el.tags && (el.tags.name || el.tags['name:en'])) || `Region ${el.id}`,
-                admin_level: adminLevel
-              },
-              geometry: {
-                type: 'MultiPolygon',
-                coordinates: polys
-              }
-            });
-          }
+          const extracted = extractPolygonsAndOpenLines(el, adminLevel);
+          rawPolys.push(...extracted.polyFeatures);
+          rawLines.push(...extracted.openLines);
         }
 
-        const colored = assignAtlasColors(features, 'name');
-        featureCache.set(queryKey, colored);
-        map.getSource('overpass-boundaries').setData(colored);
-        document.getElementById('tier-status').textContent =
-          `Showing ${colored.features.length} ${tier} (L${adminLevel}) polygons.`;
+        const coloredPolys = assignAtlasColors(rawPolys, 'name');
+        const lineCollection = { type: 'FeatureCollection', features: rawLines };
+
+        featureCache.set(queryKey, { polys: coloredPolys, lines: lineCollection });
+        map.getSource('overpass-boundaries').setData(coloredPolys);
+        map.getSource('overpass-open-lines').setData(lineCollection);
+
+        setDiagnostic(
+          `L${adminLevel}: ${coloredPolys.features.length} polys, ${rawLines.length} open border lines (${(data.elements || []).length} rels).`
+        );
       } catch (err) {
-        document.getElementById('tier-status').textContent =
-          `Boundary query timed out or busy — pan/zoom again or retry.`;
+        const reason = err && err.name === 'AbortError' ? 'timeout' : (err && err.message) || 'error';
+        setDiagnostic(`Overpass ${reason} on L${adminLevel} — tap Refresh Borders Now or pan/zoom.`);
       }
     }
 
     map.on('load', () => {
       ensureOverlayLayers();
+      setDiagnostic('Map loaded · Checking location & boundaries…');
       scheduleDataRefresh(true);
 
       if ('geolocation' in navigator) {
@@ -917,7 +1004,7 @@
 
     map.on('moveend', () => scheduleDataRefresh(false));
 
-    map.on('click', ['boundary-fill', 'parcel-fill'], (e) => {
+    map.on('click', ['boundary-fill', 'boundary-open-lines', 'parcel-fill'], (e) => {
       const f = e.features && e.features[0];
       if (!f) return;
       const name =
@@ -926,7 +1013,7 @@
         f.properties.OWNER ||
         f.properties.OBJECTID ||
         'Feature';
-      const extra = f.properties.admin_level ? ` · admin_level ${f.properties.admin_level}` : '';
+      const extra = f.properties.admin_level ? ` · L${f.properties.admin_level}` : '';
       new maplibregl.Popup()
         .setLngLat(e.lngLat)
         .setHTML(`<strong>${String(name)}</strong>${extra}`)
@@ -938,6 +1025,7 @@
         alert('Geolocation is not available in this browser.');
         return;
       }
+      setDiagnostic('Locating device…');
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           map.flyTo({
@@ -946,7 +1034,7 @@
           });
         },
         (err) => {
-          alert(`Unable to fetch location: ${err.message}`);
+          setDiagnostic(`Location error: ${err.message}`);
         },
         { enableHighAccuracy: true, timeout: 8000 }
       );
@@ -982,6 +1070,11 @@
       if (e.key === 'Escape' && drawer.classList.contains('open')) {
         setDrawerOpen(false);
       }
+    });
+
+    document.getElementById('refresh-borders-btn').addEventListener('click', () => {
+      state.lastQueryKey = '';
+      scheduleDataRefresh(true);
     });
 
     document.querySelectorAll('#basemap-controls .chip-btn').forEach((btn) => {
