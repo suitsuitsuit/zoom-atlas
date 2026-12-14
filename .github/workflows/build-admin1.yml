@@ -1,0 +1,96 @@
+name: Build Per-Country Admin-1 GeoJSON
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-admin1:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Download, strip, round, and split Admin-1 GeoJSON
+        run: |
+          python3 - << 'EOF'
+          import json
+          import os
+          import urllib.request
+          from collections import defaultdict
+
+          URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_1_states_provinces.geojson"
+          OUT_DIR = "data/admin1"
+          os.makedirs(OUT_DIR, exist_ok=True)
+
+          print("Downloading Natural Earth 10m Admin-1 GeoJSON...")
+          with urllib.request.urlopen(URL) as resp:
+              data = json.loads(resp.read().decode("utf-8"))
+
+          def round_coords(obj, ndigits=5):
+              if isinstance(obj, float):
+                  return round(obj, ndigits)
+              if isinstance(obj, list):
+                  return [round_coords(item, ndigits) for item in obj]
+              return obj
+
+          grouped = defaultdict(list)
+          for feat in data.get("features", []):
+              props = feat.get("properties") or {}
+              iso = (props.get("adm0_a3") or props.get("iso_a2") or "UNK").strip().upper()
+              if not iso or iso == "-99":
+                  iso = "UNK"
+
+              clean_props = {
+                  "name": props.get("name") or props.get("name_en") or props.get("gn_name") or "Subdivision",
+                  "admin": props.get("admin") or "",
+                  "adm0_a3": iso,
+                  "iso_3166_2": props.get("iso_3166_2") or "",
+                  "type_en": props.get("type_en") or ""
+              }
+
+              geom = feat.get("geometry")
+              if geom and "coordinates" in geom:
+                  geom = {
+                      "type": geom["type"],
+                      "coordinates": round_coords(geom["coordinates"], 5)
+                  }
+
+              grouped[iso].append({
+                  "type": "Feature",
+                  "properties": clean_props,
+                  "geometry": geom
+              })
+
+          manifest = {}
+          for iso, feats in sorted(grouped.items()):
+              out_path = os.path.join(OUT_DIR, f"{iso}.geojson")
+              fc = {"type": "FeatureCollection", "features": feats}
+              with open(out_path, "w", encoding="utf-8") as f:
+                  json.dump(fc, f, separators=(",", ":"), ensure_ascii=False)
+              manifest[iso] = len(feats)
+
+          with open(os.path.join(OUT_DIR, "manifest.json"), "w", encoding="utf-8") as f:
+              json.dump(manifest, f, separators=(",", ":"), sort_keys=True)
+
+          print(f"Wrote {len(manifest)} country files ({sum(manifest.values())} total subdivisions).")
+          EOF
+
+      - name: Commit generated Admin-1 files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/admin1
+          if git diff --staged --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "Build per-country Admin-1 GeoJSON files"
+            git push
+          fi
