@@ -332,13 +332,13 @@
       <span id="zoom-readout">Zoom: — · Tap polygon for info</span>
     </div>
     <div class="top-actions">
-      <button class="icon-btn" id="locate-btn" title="Center on current location">My Location</button>
-      <button class="icon-btn" id="toggle-drawer-btn" aria-expanded="false">Controls</button>
+      <button class="icon-btn" id="locate-btn" type="button" title="Center on current location">My Location</button>
+      <button class="icon-btn" id="toggle-drawer-btn" type="button" aria-expanded="false">Controls</button>
     </div>
   </div>
 
   <div class="diag-banner" aria-live="polite">
-    <div class="diag-text" id="main-diag" title="Tap to expand or collapse diagnostic log">Status: Checking browser WebGL &amp; MapLibre…</div>
+    <div class="diag-text" id="main-diag" title="Tap to expand or collapse diagnostic log">Status: Starting UI…</div>
   </div>
 
   <div class="drawer" id="controls-drawer" role="dialog" aria-label="Map Controls">
@@ -350,22 +350,22 @@
     <div class="section">
       <div class="section-title">Base Map</div>
       <div class="seg-grid" id="basemap-controls">
-        <button class="chip-btn active" data-basemap="streets">Streets</button>
-        <button class="chip-btn" data-basemap="satellite">Satellite</button>
-        <button class="chip-btn" data-basemap="topo">Topo</button>
-        <button class="chip-btn" data-basemap="clean">Clean (No Tiles)</button>
+        <button class="chip-btn active" type="button" data-basemap="streets">Streets</button>
+        <button class="chip-btn" type="button" data-basemap="satellite">Satellite</button>
+        <button class="chip-btn" type="button" data-basemap="topo">Topo</button>
+        <button class="chip-btn" type="button" data-basemap="clean">Clean (No Tiles)</button>
       </div>
     </div>
 
     <div class="section">
       <div class="section-title">Shading Tier Mode</div>
       <div class="seg-grid cols-3" id="tier-controls">
-        <button class="chip-btn active" data-tier="auto">Auto</button>
-        <button class="chip-btn" data-tier="country">Countries</button>
-        <button class="chip-btn" data-tier="state">States</button>
-        <button class="chip-btn" data-tier="county">Counties</button>
-        <button class="chip-btn" data-tier="town">Towns</button>
-        <button class="chip-btn" data-tier="parcel">Parcels</button>
+        <button class="chip-btn active" type="button" data-tier="auto">Auto</button>
+        <button class="chip-btn" type="button" data-tier="country">Countries</button>
+        <button class="chip-btn" type="button" data-tier="state">States</button>
+        <button class="chip-btn" type="button" data-tier="county">Counties</button>
+        <button class="chip-btn" type="button" data-tier="town">Towns</button>
+        <button class="chip-btn" type="button" data-tier="parcel">Parcels</button>
       </div>
       <button class="small-btn" id="refresh-borders-btn" type="button">Reload Active Layer</button>
       <div class="status-msg" id="tier-status">Countries: ./data/countries.geojson · States: ./data/admin1/</div>
@@ -429,24 +429,28 @@
     <div class="section">
       <div class="section-title">Quick Zoom Presets</div>
       <div class="seg-grid cols-3">
-        <button class="chip-btn" data-zoom-set="3.2">World (z3.2)</button>
-        <button class="chip-btn" data-zoom-set="5.5">State (z5.5)</button>
-        <button class="chip-btn" data-zoom-set="9">County (z9)</button>
-        <button class="chip-btn" data-zoom-set="12">Town (z12)</button>
+        <button class="chip-btn" type="button" data-zoom-set="3.2">World (z3.2)</button>
+        <button class="chip-btn" type="button" data-zoom-set="5.5">State (z5.5)</button>
+        <button class="chip-btn" type="button" data-zoom-set="9">County (z9)</button>
+        <button class="chip-btn" type="button" data-zoom-set="12">Town (z12)</button>
       </div>
     </div>
   </div>
 
   <div class="attribution-note">
-    Rev 9 · © OpenStreetMap contributors · Natural Earth / Esri
+    Rev 10 · © OpenStreetMap contributors · Natural Earth / Esri
   </div>
 
+  <!-- Core UI & diagnostics: isolated from map/GeoJSON logic so buttons always work -->
   <script>
     const diagHistory = [];
     const mainDiagEl = document.getElementById('main-diag');
+    const drawer = document.getElementById('controls-drawer');
+    const toggleBtn = document.getElementById('toggle-drawer-btn');
+    const closeBtn = document.getElementById('close-drawer-btn');
 
     function renderDiag() {
-      const latest = diagHistory[diagHistory.length - 1] || 'Initializing…';
+      const latest = diagHistory[diagHistory.length - 1] || 'Ready.';
       if (mainDiagEl.classList.contains('expanded')) {
         mainDiagEl.textContent = diagHistory.join('\n');
       } else {
@@ -456,22 +460,574 @@
       if (tierStatus) tierStatus.textContent = latest;
     }
 
+    function setDiagnostic(msg) {
+      const stamp = new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      diagHistory.push(`[${stamp}] ${msg}`);
+      if (diagHistory.length > 20) diagHistory.shift();
+      renderDiag();
+    }
+
+    function setDrawerOpen(isOpen) {
+      drawer.classList.toggle('open', isOpen);
+      toggleBtn.setAttribute('aria-expanded', String(isOpen));
+    }
+
     mainDiagEl.addEventListener('click', (e) => {
       e.stopPropagation();
       mainDiagEl.classList.toggle('expanded');
       renderDiag();
     });
 
-    function setDiagnostic(msg) {
-      const stamp = new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      diagHistory.push(`[${stamp}] ${msg}`);
-      if (diagHistory.length > 18) diagHistory.shift();
-      renderDiag();
-    }
+    toggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setDrawerOpen(!drawer.classList.contains('open'));
+    });
+
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setDrawerOpen(false);
+    });
+
+    drawer.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+
+    document.addEventListener('click', () => {
+      if (drawer.classList.contains('open')) {
+        setDrawerOpen(false);
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && drawer.classList.contains('open')) {
+        setDrawerOpen(false);
+      }
+    });
 
     window.addEventListener('error', (e) => {
-      setDiagnostic(`Startup/Runtime error: ${e.message || 'Unknown script error'}`);
+      setDiagnostic(`Runtime error: ${e.message || 'Unknown error'}`);
     });
 
     window.addEventListener('unhandledrejection', (e) => {
-      const reason = e.
+      const reason = e.reason && (e.reason.message || String(e.reason));
+      setDiagnostic(`Async error: ${reason || 'Unhandled promise rejection'}`);
+    });
+
+    setDiagnostic('UI ready · Checking browser WebGL & MapLibre…');
+  </script>
+
+  <!-- Atlas & MapLibre logic -->
+  <script>
+    function isWebGLSupported() {
+      try {
+        const canvas = document.createElement('canvas');
+        return !!(
+          window.WebGLRenderingContext &&
+          (canvas.getContext('webgl') || canvas.getContext('experimental-webgl') || canvas.getContext('webgl2'))
+        );
+      } catch (e) {
+        return false;
+      }
+    }
+
+    if (typeof maplibregl === 'undefined') {
+      setDiagnostic('MapLibre GL JS failed to load from CDN (check network or Brave Shields).');
+    } else if (!isWebGLSupported()) {
+      setDiagnostic('WebGL unavailable (in Brave: Settings → System → Use graphics acceleration).');
+    } else {
+      const ATLAS_PALETTE = [
+        '#F4B6C2',
+        '#F9E79F',
+        '#B7E1CD',
+        '#FAD7A0',
+        '#D7BDE2'
+      ];
+
+      const DEFAULT_COUNTRIES_URL = './data/countries.geojson';
+      const DEFAULT_ADMIN1_DIR = './data/admin1';
+
+      const BUILTIN_FALLBACKS = {
+        country: {
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              id: 'c-us',
+              properties: { name: 'United States (Fallback)', ADM0_A3: 'USA', admin_level: 2 },
+              geometry: {
+                type: 'Polygon',
+                coordinates: [[[-125.0, 24.5], [-66.5, 24.5], [-66.5, 49.5], [-125.0, 49.5], [-125.0, 24.5]]]
+              }
+            }
+          ]
+        },
+        state: {
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              id: 's-ct',
+              properties: { name: 'Connecticut (Starter)', admin_level: 4 },
+              geometry: {
+                type: 'Polygon',
+                coordinates: [[[-73.73, 40.98], [-71.78, 40.98], [-71.78, 42.05], [-73.73, 42.05], [-73.73, 40.98]]]
+              }
+            }
+          ]
+        },
+        county: {
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              id: 'co-newhaven',
+              properties: { name: 'New Haven County (Starter)', admin_level: 6 },
+              geometry: {
+                type: 'Polygon',
+                coordinates: [[[-73.35, 41.18], [-72.45, 41.18], [-72.45, 41.63], [-73.35, 41.63], [-73.35, 41.18]]]
+              }
+            }
+          ]
+        },
+        town: {
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              id: 't-newhaven',
+              properties: { name: 'New Haven (Starter)', admin_level: 8 },
+              geometry: {
+                type: 'Polygon',
+                coordinates: [[[-72.98, 41.27], [-72.86, 41.27], [-72.86, 41.35], [-72.98, 41.35], [-72.98, 41.27]]]
+              }
+            }
+          ]
+        }
+      };
+
+      const START_CENTER = [-95.0, 38.5];
+      const STORAGE_L2_URL_KEY = 'zoom_atlas_l2_url_v3';
+      const STORAGE_L4_DIR_KEY = 'zoom_atlas_l4_dir_v3';
+      const STORAGE_L6_URL_KEY = 'zoom_atlas_l6_url_v3';
+      const STORAGE_PARCEL_URL_KEY = 'zoom_atlas_parcel_url_v3';
+
+      const featureCache = new Map();
+      let countryIndex = null;
+      let admin1Manifest = null;
+      let activeRequestToken = 0;
+
+      const state = {
+        basemap: 'streets',
+        tierMode: 'auto',
+        opacity: 0.35,
+        thresholds: {
+          state: 4.5,
+          county: 7.5,
+          town: 10.0,
+          parcel: 13.8
+        },
+        l2Url: localStorage.getItem(STORAGE_L2_URL_KEY) || DEFAULT_COUNTRIES_URL,
+        l4Dir: localStorage.getItem(STORAGE_L4_DIR_KEY) || DEFAULT_ADMIN1_DIR,
+        l6Url: localStorage.getItem(STORAGE_L6_URL_KEY) || '',
+        parcelUrl: localStorage.getItem(STORAGE_PARCEL_URL_KEY) || '',
+        maxParcelsPerQuery: 600
+      };
+
+      document.getElementById('geojson-l2-input').value = state.l2Url;
+      document.getElementById('geojson-l4-dir-input').value = state.l4Dir;
+      document.getElementById('geojson-l6-input').value = state.l6Url;
+      document.getElementById('parcel-url-input').value = state.parcelUrl;
+
+      function buildBaseStyle(mode) {
+        const sources = {
+          osmRaster: {
+            type: 'raster',
+            tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+            tileSize: 256
+          },
+          esriSatellite: {
+            type: 'raster',
+            tiles: [
+              'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+            ],
+            tileSize: 256
+          },
+          esriTopo: {
+            type: 'raster',
+            tiles: [
+              'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}'
+            ],
+            tileSize: 256
+          }
+        };
+
+        const layers = [
+          {
+            id: 'base-bg',
+            type: 'background',
+            paint: { 'background-color': '#e9eff3' }
+          }
+        ];
+
+        if (mode === 'satellite') {
+          layers.push({ id: 'base-raster', type: 'raster', source: 'esriSatellite', minzoom: 0, maxzoom: 22 });
+        } else if (mode === 'topo') {
+          layers.push({ id: 'base-raster', type: 'raster', source: 'esriTopo', minzoom: 0, maxzoom: 20 });
+        } else if (mode === 'streets') {
+          layers.push({ id: 'base-raster', type: 'raster', source: 'osmRaster', minzoom: 0, maxzoom: 19 });
+        }
+
+        return { version: 8, sources, layers };
+      }
+
+      function getFeatureDisplayName(props, fallback = 'Region') {
+        if (!props) return fallback;
+        return (
+          props.NAME ||
+          props.ADMIN ||
+          props.name ||
+          props.NAME_EN ||
+          props['name:en'] ||
+          props.ADDR ||
+          props.OWNER ||
+          props.OBJECTID ||
+          fallback
+        );
+      }
+
+      function getCountryISO(props) {
+        if (!props) return '';
+        const raw =
+          props.ADM0_A3 ||
+          props.adm0_a3 ||
+          props.ISO_A3 ||
+          props.iso_a3 ||
+          props.SOV_A3 ||
+          '';
+        const cleaned = String(raw).trim().toUpperCase();
+        return cleaned && cleaned !== '-99' ? cleaned : '';
+      }
+
+      function hashString(str) {
+        let h = 2166136261;
+        for (let i = 0; i < str.length; i++) {
+          h ^= str.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return h >>> 0;
+      }
+
+      function bboxIntersects(a, b) {
+        return !(a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3]);
+      }
+
+      function computeFeatureBBox(geom) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        function scanCoords(coords) {
+          if (!Array.isArray(coords)) return;
+          if (typeof coords[0] === 'number' && typeof coords[1] === 'number') {
+            if (coords[0] < minX) minX = coords[0];
+            if (coords[0] > maxX) maxX = coords[0];
+            if (coords[1] < minY) minY = coords[1];
+            if (coords[1] > maxY) maxY = coords[1];
+          } else {
+            for (let i = 0; i < coords.length; i++) scanCoords(coords[i]);
+          }
+        }
+        if (geom && geom.coordinates) scanCoords(geom.coordinates);
+        return [minX, minY, maxX, maxY];
+      }
+
+      function assignAtlasColors(features, adminLevel) {
+        const assignedByKey = new Map();
+        const items = features.map((f, idx) => {
+          const displayName = String(getFeatureDisplayName(f.properties, `Region ${idx + 1}`));
+          const parentIso = getCountryISO(f.properties);
+          const colorKey = parentIso ? `${parentIso}:${displayName}` : displayName;
+          return {
+            feature: f,
+            displayName,
+            colorKey,
+            bbox: computeFeatureBBox(f.geometry)
+          };
+        });
+
+        items.sort((a, b) => {
+          const areaA = Math.max(0, a.bbox[2] - a.bbox[0]) * Math.max(0, a.bbox[3] - a.bbox[1]);
+          const areaB = Math.max(0, b.bbox[2] - b.bbox[0]) * Math.max(0, b.bbox[3] - b.bbox[1]);
+          return areaB - areaA;
+        });
+
+        const placed = [];
+
+        for (const item of items) {
+          let colorIdx;
+          if (assignedByKey.has(item.colorKey)) {
+            colorIdx = assignedByKey.get(item.colorKey);
+          } else {
+            const forbidden = new Set();
+            for (const p of placed) {
+              if (bboxIntersects(item.bbox, p.bbox)) {
+                forbidden.add(p.colorIdx);
+              }
+            }
+            const startIdx = hashString(item.colorKey) % ATLAS_PALETTE.length;
+            colorIdx = null;
+            for (let offset = 0; offset < ATLAS_PALETTE.length; offset++) {
+              const candidate = (startIdx + offset) % ATLAS_PALETTE.length;
+              if (!forbidden.has(candidate)) {
+                colorIdx = candidate;
+                break;
+              }
+            }
+            if (colorIdx === null) colorIdx = startIdx;
+            assignedByKey.set(item.colorKey, colorIdx);
+          }
+
+          placed.push({ bbox: item.bbox, colorIdx });
+          item.feature.properties = Object.assign({}, item.feature.properties, {
+            _displayName: item.displayName,
+            _adminLevel: adminLevel || (item.feature.properties && item.feature.properties.admin_level) || '',
+            _atlasColor: ATLAS_PALETTE[colorIdx]
+          });
+        }
+
+        return {
+          type: 'FeatureCollection',
+          features: items.map((i) => i.feature)
+        };
+      }
+
+      setDiagnostic('Creating MapLibre GL canvas…');
+
+      let map;
+      let mapLoaded = false;
+
+      try {
+        map = new maplibregl.Map({
+          container: 'map',
+          style: buildBaseStyle(state.basemap),
+          center: START_CENTER,
+          zoom: 3.2
+        });
+      } catch (err) {
+        setDiagnostic(`MapLibre constructor failed: ${err.message || err}`);
+      }
+
+      if (map) {
+        map.on('error', (e) => {
+          const msg = e && e.error ? (e.error.message || String(e.error)) : 'Map rendering/tile error';
+          setDiagnostic(`Map notice: ${msg}`);
+        });
+
+        setTimeout(() => {
+          if (!mapLoaded) {
+            setDiagnostic('Map load event delayed (>5s) — trying overlay setup directly…');
+            try {
+              ensureOverlayLayers();
+              refreshBoundariesAndParcels();
+            } catch (err) {
+              setDiagnostic(`Fallback overlay error: ${err.message}`);
+            }
+          }
+        }, 5000);
+
+        function getEffectiveTier(zoom) {
+          if (state.tierMode !== 'auto') return state.tierMode;
+          if (zoom >= state.thresholds.parcel) return 'parcel';
+          if (zoom >= state.thresholds.town) return 'town';
+          if (zoom >= state.thresholds.county) return 'county';
+          if (zoom >= state.thresholds.state) return 'state';
+          return 'country';
+        }
+
+        function tierToAdminLevel(tier) {
+          switch (tier) {
+            case 'country': return 2;
+            case 'state': return 4;
+            case 'county': return 6;
+            case 'town': return 8;
+            default: return null;
+          }
+        }
+
+        function ensureOverlayLayers() {
+          if (!map.getSource('boundary-source')) {
+            map.addSource('boundary-source', {
+              type: 'geojson',
+              data: { type: 'FeatureCollection', features: [] }
+            });
+          }
+
+          if (!map.getLayer('boundary-fill')) {
+            map.addLayer({
+              id: 'boundary-fill',
+              type: 'fill',
+              source: 'boundary-source',
+              paint: {
+                'fill-color': ['coalesce', ['get', '_atlasColor'], '#F4B6C2'],
+                'fill-opacity': state.opacity
+              }
+            });
+          }
+
+          if (!map.getLayer('boundary-outline')) {
+            map.addLayer({
+              id: 'boundary-outline',
+              type: 'line',
+              source: 'boundary-source',
+              paint: {
+                'line-color': '#37474f',
+                'line-width': 1.2,
+                'line-opacity': 0.85
+              }
+            });
+          }
+
+          if (!map.getSource('parcel-source')) {
+            map.addSource('parcel-source', {
+              type: 'geojson',
+              data: { type: 'FeatureCollection', features: [] }
+            });
+          }
+
+          if (!map.getLayer('parcel-fill')) {
+            map.addLayer({
+              id: 'parcel-fill',
+              type: 'fill',
+              source: 'parcel-source',
+              paint: {
+                'fill-color': ['coalesce', ['get', '_atlasColor'], '#B7E1CD'],
+                'fill-opacity': state.opacity * 0.85
+              }
+            });
+          }
+
+          if (!map.getLayer('parcel-outline')) {
+            map.addLayer({
+              id: 'parcel-outline',
+              type: 'line',
+              source: 'parcel-source',
+              paint: {
+                'line-color': '#263238',
+                'line-width': 1
+              }
+            });
+          }
+        }
+
+        async function ensureCountriesLoaded() {
+          const cacheKey = `l2:${state.l2Url}`;
+          if (featureCache.has(cacheKey)) {
+            return featureCache.get(cacheKey);
+          }
+          setDiagnostic(`Fetching Countries from ${state.l2Url}…`);
+          const resp = await fetch(state.l2Url);
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const rawGeo = await resp.json();
+          const colored = assignAtlasColors(rawGeo.features || [], 2);
+          featureCache.set(cacheKey, colored);
+
+          countryIndex = colored.features.map((f) => ({
+            iso: getCountryISO(f.properties),
+            bbox: computeFeatureBBox(f.geometry),
+            feature: f
+          })).filter((entry) => entry.iso);
+
+          return colored;
+        }
+
+        async function ensureAdmin1Manifest() {
+          if (admin1Manifest) return admin1Manifest;
+          const baseDir = state.l4Dir.replace(/\/$/, '');
+          const manifestUrl = `${baseDir}/manifest.json`;
+          const resp = await fetch(manifestUrl);
+          if (!resp.ok) throw new Error(`manifest HTTP ${resp.status}`);
+          admin1Manifest = await resp.json();
+          return admin1Manifest;
+        }
+
+        function getViewportBBoxWithAntimeridian() {
+          const b = map.getBounds();
+          let west = b.getWest();
+          let east = b.getEast();
+          const south = b.getSouth();
+          const north = b.getNorth();
+
+          west = ((west + 180) % 360 + 360) % 360 - 180;
+          east = ((east + 180) % 360 + 360) % 360 - 180;
+
+          if (b.getEast() - b.getWest() >= 360) {
+            return [[-180, south, 180, north]];
+          }
+          if (west <= east) {
+            return [[west, south, east, north]];
+          }
+          return [
+            [west, south, 180, north],
+            [-180, south, east, north]
+          ];
+        }
+
+        function getVisibleCountries() {
+          if (!countryIndex || countryIndex.length === 0) return [];
+          const viewBoxes = getViewportBBoxWithAntimeridian();
+          return countryIndex.filter((entry) =>
+            viewBoxes.some((vb) => bboxIntersects(entry.bbox, vb))
+          );
+        }
+
+        async function loadAdmin1ForViewport() {
+          await ensureCountriesLoaded();
+          const manifest = await ensureAdmin1Manifest();
+          const visible = getVisibleCountries();
+          const baseDir = state.l4Dir.replace(/\/$/, '');
+
+          const isosToFetch = [];
+          const microstateFallbacks = [];
+
+          for (const c of visible) {
+            if (manifest[c.iso]) {
+              isosToFetch.push(c.iso);
+            } else {
+              microstateFallbacks.push(c.feature);
+            }
+          }
+
+          const cappedIsos = isosToFetch.slice(0, 18);
+
+          const perCountryCollections = await Promise.all(
+            cappedIsos.map(async (iso) => {
+              const key = `l4:${baseDir}:${iso}`;
+              if (featureCache.has(key)) return featureCache.get(key);
+              const url = `${baseDir}/${iso}.geojson`;
+              const resp = await fetch(url);
+              if (!resp.ok) throw new Error(`${iso}.geojson HTTP ${resp.status}`);
+              const rawGeo = await resp.json();
+              const colored = assignAtlasColors(rawGeo.features || [], 4);
+              featureCache.set(key, colored);
+              return colored;
+            })
+          );
+
+          const mergedFeatures = [];
+          for (const fc of perCountryCollections) {
+            if (fc && fc.features) mergedFeatures.push(...fc.features);
+          }
+          for (const mf of microstateFallbacks) {
+            mergedFeatures.push(mf);
+          }
+
+          return {
+            fc: { type: 'FeatureCollection', features: mergedFeatures },
+            loadedIsos: cappedIsos,
+            truncatedCount: Math.max(0, isosToFetch.length - cappedIsos.length)
+          };
+        }
+
+        async function loadStaticGeoJSON(cacheKey, url, adminLevel, label) {
+          if (featureCache.has(cacheKey)) {
+            return featureCache.get(cacheKey);
+          }
+          setDiagnostic(`Fetching ${label} from ${url}…`);
+          const resp = await fetch(url);
