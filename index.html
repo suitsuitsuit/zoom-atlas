@@ -3,8 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="icon" href="data:," />
   <title>Zoom Atlas — Political & Micro Shading</title>
 
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
@@ -328,8 +330,8 @@
 
   <div class="hud-top">
     <div class="pill" id="hud-info">
-      <strong id="active-tier-label">Tier: Auto → COUNTRY (L2)</strong>
-      <span id="zoom-readout">Zoom: — · Tap polygon for info</span>
+      <strong id="active-tier-label">Tier: Auto -> COUNTRY (L2)</strong>
+      <span id="zoom-readout">Zoom: -- | Tap polygon for info</span>
     </div>
     <div class="top-actions">
       <button class="icon-btn" id="locate-btn" type="button" title="Center on current location">My Location</button>
@@ -338,13 +340,13 @@
   </div>
 
   <div class="diag-banner" aria-live="polite">
-    <div class="diag-text" id="main-diag" title="Tap to expand or collapse diagnostic log">Status: Starting UI…</div>
+    <div class="diag-text" id="main-diag" title="Tap to expand or collapse diagnostic log">Status: Starting...</div>
   </div>
 
   <div class="drawer" id="controls-drawer" role="dialog" aria-label="Map Controls">
     <div class="drawer-header">
       <span class="drawer-title">Map Controls</span>
-      <button class="close-drawer-btn" id="close-drawer-btn" type="button">Done ✕</button>
+      <button class="close-drawer-btn" id="close-drawer-btn" type="button">Done X</button>
     </div>
 
     <div class="section">
@@ -368,7 +370,7 @@
         <button class="chip-btn" type="button" data-tier="parcel">Parcels</button>
       </div>
       <button class="small-btn" id="refresh-borders-btn" type="button">Reload Active Layer</button>
-      <div class="status-msg" id="tier-status">Countries: ./data/countries.geojson · States: ./data/admin1/</div>
+      <div class="status-msg" id="tier-status">Countries: ./data/countries.geojson | States: ./data/admin1/</div>
     </div>
 
     <div class="section">
@@ -399,30 +401,10 @@
 
     <div class="section">
       <div class="section-title">GeoJSON &amp; Parcel Sources</div>
-      <input
-        type="text"
-        class="url-input"
-        id="geojson-l2-input"
-        placeholder="Countries GeoJSON URL (./data/countries.geojson)"
-      />
-      <input
-        type="text"
-        class="url-input"
-        id="geojson-l4-dir-input"
-        placeholder="Admin-1 Folder URL (./data/admin1)"
-      />
-      <input
-        type="text"
-        class="url-input"
-        id="geojson-l6-input"
-        placeholder="County/L6 GeoJSON URL (optional)"
-      />
-      <input
-        type="url"
-        class="url-input"
-        id="parcel-url-input"
-        placeholder="ArcGIS Parcel FeatureServer URL (optional)"
-      />
+      <input type="text" class="url-input" id="geojson-l2-input" placeholder="Countries GeoJSON URL (./data/countries.geojson)" />
+      <input type="text" class="url-input" id="geojson-l4-dir-input" placeholder="Admin-1 Folder URL (./data/admin1)" />
+      <input type="text" class="url-input" id="geojson-l6-input" placeholder="County/L6 GeoJSON URL (optional)" />
+      <input type="url" class="url-input" id="parcel-url-input" placeholder="ArcGIS Parcel FeatureServer URL (optional)" />
       <button class="small-btn" id="apply-sources-btn" type="button">Save &amp; Apply Sources</button>
     </div>
 
@@ -438,170 +420,151 @@
   </div>
 
   <div class="attribution-note">
-    Rev 10 · © OpenStreetMap contributors · Natural Earth / Esri
+    Rev 11 | OpenStreetMap contributors | Natural Earth / Esri
   </div>
 
-  <!-- Core UI & diagnostics: isolated from map/GeoJSON logic so buttons always work -->
   <script>
-    const diagHistory = [];
-    const mainDiagEl = document.getElementById('main-diag');
-    const drawer = document.getElementById('controls-drawer');
-    const toggleBtn = document.getElementById('toggle-drawer-btn');
-    const closeBtn = document.getElementById('close-drawer-btn');
+    (function () {
+      const diagHistory = [];
+      const mainDiagEl = document.getElementById('main-diag');
+      const drawer = document.getElementById('controls-drawer');
+      const toggleBtn = document.getElementById('toggle-drawer-btn');
+      const closeBtn = document.getElementById('close-drawer-btn');
 
-    function renderDiag() {
-      const latest = diagHistory[diagHistory.length - 1] || 'Ready.';
-      if (mainDiagEl.classList.contains('expanded')) {
-        mainDiagEl.textContent = diagHistory.join('\n');
-      } else {
-        mainDiagEl.textContent = `${latest} (tap for log)`;
+      function renderDiag() {
+        const latest = diagHistory[diagHistory.length - 1] || 'Ready.';
+        if (mainDiagEl.classList.contains('expanded')) {
+          mainDiagEl.textContent = diagHistory.join('\n');
+        } else {
+          mainDiagEl.textContent = latest + ' (tap for log)';
+        }
+        const tierStatus = document.getElementById('tier-status');
+        if (tierStatus) tierStatus.textContent = latest;
       }
-      const tierStatus = document.getElementById('tier-status');
-      if (tierStatus) tierStatus.textContent = latest;
-    }
 
-    function setDiagnostic(msg) {
-      const stamp = new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      diagHistory.push(`[${stamp}] ${msg}`);
-      if (diagHistory.length > 20) diagHistory.shift();
-      renderDiag();
-    }
+      function setDiagnostic(msg) {
+        const stamp = new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        diagHistory.push('[' + stamp + '] ' + msg);
+        if (diagHistory.length > 20) diagHistory.shift();
+        renderDiag();
+      }
 
-    function setDrawerOpen(isOpen) {
-      drawer.classList.toggle('open', isOpen);
-      toggleBtn.setAttribute('aria-expanded', String(isOpen));
-    }
+      function setDrawerOpen(isOpen) {
+        drawer.classList.toggle('open', isOpen);
+        toggleBtn.setAttribute('aria-expanded', String(isOpen));
+      }
 
-    mainDiagEl.addEventListener('click', (e) => {
-      e.stopPropagation();
-      mainDiagEl.classList.toggle('expanded');
-      renderDiag();
-    });
+      mainDiagEl.addEventListener('click', function (e) {
+        e.stopPropagation();
+        mainDiagEl.classList.toggle('expanded');
+        renderDiag();
+      });
 
-    toggleBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      setDrawerOpen(!drawer.classList.contains('open'));
-    });
+      toggleBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        setDrawerOpen(!drawer.classList.contains('open'));
+      });
 
-    closeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      setDrawerOpen(false);
-    });
-
-    drawer.addEventListener('click', (e) => {
-      e.stopPropagation();
-    });
-
-    document.addEventListener('click', () => {
-      if (drawer.classList.contains('open')) {
+      closeBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
         setDrawerOpen(false);
+      });
+
+      drawer.addEventListener('click', function (e) {
+        e.stopPropagation();
+      });
+
+      document.addEventListener('click', function () {
+        if (drawer.classList.contains('open')) setDrawerOpen(false);
+      });
+
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && drawer.classList.contains('open')) setDrawerOpen(false);
+      });
+
+      window.addEventListener('error', function (e) {
+        setDiagnostic('Runtime error: ' + (e.message || 'Unknown error'));
+      });
+
+      window.addEventListener('unhandledrejection', function (e) {
+        const reason = e.reason && (e.reason.message || String(e.reason));
+        setDiagnostic('Async error: ' + (reason || 'Unhandled promise rejection'));
+      });
+
+      function isWebGLSupported() {
+        try {
+          const canvas = document.createElement('canvas');
+          return Boolean(
+            window.WebGLRenderingContext &&
+            (canvas.getContext('webgl') || canvas.getContext('experimental-webgl') || canvas.getContext('webgl2'))
+          );
+        } catch (e) {
+          return false;
+        }
       }
-    });
 
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && drawer.classList.contains('open')) {
-        setDrawerOpen(false);
+      if (typeof maplibregl === 'undefined') {
+        setDiagnostic('MapLibre GL JS failed to load from CDN.');
+        return;
       }
-    });
 
-    window.addEventListener('error', (e) => {
-      setDiagnostic(`Runtime error: ${e.message || 'Unknown error'}`);
-    });
-
-    window.addEventListener('unhandledrejection', (e) => {
-      const reason = e.reason && (e.reason.message || String(e.reason));
-      setDiagnostic(`Async error: ${reason || 'Unhandled promise rejection'}`);
-    });
-
-    setDiagnostic('UI ready · Checking browser WebGL & MapLibre…');
-  </script>
-
-  <!-- Atlas & MapLibre logic -->
-  <script>
-    function isWebGLSupported() {
-      try {
-        const canvas = document.createElement('canvas');
-        return !!(
-          window.WebGLRenderingContext &&
-          (canvas.getContext('webgl') || canvas.getContext('experimental-webgl') || canvas.getContext('webgl2'))
-        );
-      } catch (e) {
-        return false;
+      if (!isWebGLSupported()) {
+        setDiagnostic('WebGL is disabled (in Brave: Settings -> System -> Use graphics acceleration).');
+        return;
       }
-    }
 
-    if (typeof maplibregl === 'undefined') {
-      setDiagnostic('MapLibre GL JS failed to load from CDN (check network or Brave Shields).');
-    } else if (!isWebGLSupported()) {
-      setDiagnostic('WebGL unavailable (in Brave: Settings → System → Use graphics acceleration).');
-    } else {
-      const ATLAS_PALETTE = [
-        '#F4B6C2',
-        '#F9E79F',
-        '#B7E1CD',
-        '#FAD7A0',
-        '#D7BDE2'
-      ];
-
+      const ATLAS_PALETTE = ['#F4B6C2', '#F9E79F', '#B7E1CD', '#FAD7A0', '#D7BDE2'];
       const DEFAULT_COUNTRIES_URL = './data/countries.geojson';
       const DEFAULT_ADMIN1_DIR = './data/admin1';
 
       const BUILTIN_FALLBACKS = {
         country: {
           type: 'FeatureCollection',
-          features: [
-            {
-              type: 'Feature',
-              id: 'c-us',
-              properties: { name: 'United States (Fallback)', ADM0_A3: 'USA', admin_level: 2 },
-              geometry: {
-                type: 'Polygon',
-                coordinates: [[[-125.0, 24.5], [-66.5, 24.5], [-66.5, 49.5], [-125.0, 49.5], [-125.0, 24.5]]]
-              }
+          features: [{
+            type: 'Feature',
+            id: 'c-us',
+            properties: { name: 'United States (Fallback)', ADM0_A3: 'USA', admin_level: 2 },
+            geometry: {
+              type: 'Polygon',
+              coordinates: [[[-125.0, 24.5], [-66.5, 24.5], [-66.5, 49.5], [-125.0, 49.5], [-125.0, 24.5]]]
             }
-          ]
+          }]
         },
         state: {
           type: 'FeatureCollection',
-          features: [
-            {
-              type: 'Feature',
-              id: 's-ct',
-              properties: { name: 'Connecticut (Starter)', admin_level: 4 },
-              geometry: {
-                type: 'Polygon',
-                coordinates: [[[-73.73, 40.98], [-71.78, 40.98], [-71.78, 42.05], [-73.73, 42.05], [-73.73, 40.98]]]
-              }
+          features: [{
+            type: 'Feature',
+            id: 's-ct',
+            properties: { name: 'Connecticut (Starter)', admin_level: 4 },
+            geometry: {
+              type: 'Polygon',
+              coordinates: [[[-73.73, 40.98], [-71.78, 40.98], [-71.78, 42.05], [-73.73, 42.05], [-73.73, 40.98]]]
             }
-          ]
+          }]
         },
         county: {
           type: 'FeatureCollection',
-          features: [
-            {
-              type: 'Feature',
-              id: 'co-newhaven',
-              properties: { name: 'New Haven County (Starter)', admin_level: 6 },
-              geometry: {
-                type: 'Polygon',
-                coordinates: [[[-73.35, 41.18], [-72.45, 41.18], [-72.45, 41.63], [-73.35, 41.63], [-73.35, 41.18]]]
-              }
+          features: [{
+            type: 'Feature',
+            id: 'co-newhaven',
+            properties: { name: 'New Haven County (Starter)', admin_level: 6 },
+            geometry: {
+              type: 'Polygon',
+              coordinates: [[[-73.35, 41.18], [-72.45, 41.18], [-72.45, 41.63], [-73.35, 41.63], [-73.35, 41.18]]]
             }
-          ]
+          }]
         },
         town: {
           type: 'FeatureCollection',
-          features: [
-            {
-              type: 'Feature',
-              id: 't-newhaven',
-              properties: { name: 'New Haven (Starter)', admin_level: 8 },
-              geometry: {
-                type: 'Polygon',
-                coordinates: [[[-72.98, 41.27], [-72.86, 41.27], [-72.86, 41.35], [-72.98, 41.35], [-72.98, 41.27]]]
-              }
+          features: [{
+            type: 'Feature',
+            id: 't-newhaven',
+            properties: { name: 'New Haven (Starter)', admin_level: 8 },
+            geometry: {
+              type: 'Polygon',
+              coordinates: [[[-72.98, 41.27], [-72.86, 41.27], [-72.86, 41.35], [-72.98, 41.35], [-72.98, 41.27]]]
             }
-          ]
+          }]
         }
       };
 
@@ -620,12 +583,7 @@
         basemap: 'streets',
         tierMode: 'auto',
         opacity: 0.35,
-        thresholds: {
-          state: 4.5,
-          county: 7.5,
-          town: 10.0,
-          parcel: 13.8
-        },
+        thresholds: { state: 4.5, county: 7.5, town: 10.0, parcel: 13.8 },
         l2Url: localStorage.getItem(STORAGE_L2_URL_KEY) || DEFAULT_COUNTRIES_URL,
         l4Dir: localStorage.getItem(STORAGE_L4_DIR_KEY) || DEFAULT_ADMIN1_DIR,
         l6Url: localStorage.getItem(STORAGE_L6_URL_KEY) || '',
@@ -647,27 +605,17 @@
           },
           esriSatellite: {
             type: 'raster',
-            tiles: [
-              'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-            ],
+            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
             tileSize: 256
           },
           esriTopo: {
             type: 'raster',
-            tiles: [
-              'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}'
-            ],
+            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}'],
             tileSize: 256
           }
         };
 
-        const layers = [
-          {
-            id: 'base-bg',
-            type: 'background',
-            paint: { 'background-color': '#e9eff3' }
-          }
-        ];
+        const layers = [{ id: 'base-bg', type: 'background', paint: { 'background-color': '#e9eff3' } }];
 
         if (mode === 'satellite') {
           layers.push({ id: 'base-raster', type: 'raster', source: 'esriSatellite', minzoom: 0, maxzoom: 22 });
@@ -680,30 +628,14 @@
         return { version: 8, sources, layers };
       }
 
-      function getFeatureDisplayName(props, fallback = 'Region') {
-        if (!props) return fallback;
-        return (
-          props.NAME ||
-          props.ADMIN ||
-          props.name ||
-          props.NAME_EN ||
-          props['name:en'] ||
-          props.ADDR ||
-          props.OWNER ||
-          props.OBJECTID ||
-          fallback
-        );
+      function getFeatureDisplayName(props, fallback) {
+        if (!props) return fallback || 'Region';
+        return props.NAME || props.ADMIN || props.name || props.NAME_EN || props['name:en'] || props.ADDR || props.OWNER || props.OBJECTID || fallback || 'Region';
       }
 
       function getCountryISO(props) {
         if (!props) return '';
-        const raw =
-          props.ADM0_A3 ||
-          props.adm0_a3 ||
-          props.ISO_A3 ||
-          props.iso_a3 ||
-          props.SOV_A3 ||
-          '';
+        const raw = props.ADM0_A3 || props.adm0_a3 || props.ISO_A3 || props.iso_a3 || props.SOV_A3 || '';
         const cleaned = String(raw).trim().toUpperCase();
         return cleaned && cleaned !== '-99' ? cleaned : '';
       }
@@ -740,19 +672,19 @@
 
       function assignAtlasColors(features, adminLevel) {
         const assignedByKey = new Map();
-        const items = features.map((f, idx) => {
-          const displayName = String(getFeatureDisplayName(f.properties, `Region ${idx + 1}`));
+        const items = features.map(function (f, idx) {
+          const displayName = String(getFeatureDisplayName(f.properties, 'Region ' + (idx + 1)));
           const parentIso = getCountryISO(f.properties);
-          const colorKey = parentIso ? `${parentIso}:${displayName}` : displayName;
+          const colorKey = parentIso ? parentIso + ':' + displayName : displayName;
           return {
             feature: f,
-            displayName,
-            colorKey,
+            displayName: displayName,
+            colorKey: colorKey,
             bbox: computeFeatureBBox(f.geometry)
           };
         });
 
-        items.sort((a, b) => {
+        items.sort(function (a, b) {
           const areaA = Math.max(0, a.bbox[2] - a.bbox[0]) * Math.max(0, a.bbox[3] - a.bbox[1]);
           const areaB = Math.max(0, b.bbox[2] - b.bbox[0]) * Math.max(0, b.bbox[3] - b.bbox[1]);
           return areaB - areaA;
@@ -760,15 +692,16 @@
 
         const placed = [];
 
-        for (const item of items) {
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
           let colorIdx;
           if (assignedByKey.has(item.colorKey)) {
             colorIdx = assignedByKey.get(item.colorKey);
           } else {
             const forbidden = new Set();
-            for (const p of placed) {
-              if (bboxIntersects(item.bbox, p.bbox)) {
-                forbidden.add(p.colorIdx);
+            for (let j = 0; j < placed.length; j++) {
+              if (bboxIntersects(item.bbox, placed[j].bbox)) {
+                forbidden.add(placed[j].colorIdx);
               }
             }
             const startIdx = hashString(item.colorKey) % ATLAS_PALETTE.length;
@@ -784,7 +717,7 @@
             assignedByKey.set(item.colorKey, colorIdx);
           }
 
-          placed.push({ bbox: item.bbox, colorIdx });
+          placed.push({ bbox: item.bbox, colorIdx: colorIdx });
           item.feature.properties = Object.assign({}, item.feature.properties, {
             _displayName: item.displayName,
             _adminLevel: adminLevel || (item.feature.properties && item.feature.properties.admin_level) || '',
@@ -794,11 +727,11 @@
 
         return {
           type: 'FeatureCollection',
-          features: items.map((i) => i.feature)
+          features: items.map(function (it) { return it.feature; })
         };
       }
 
-      setDiagnostic('Creating MapLibre GL canvas…');
+      setDiagnostic('Creating MapLibre GL canvas...');
 
       let map;
       let mapLoaded = false;
@@ -811,223 +744,482 @@
           zoom: 3.2
         });
       } catch (err) {
-        setDiagnostic(`MapLibre constructor failed: ${err.message || err}`);
+        setDiagnostic('MapLibre constructor failed: ' + (err.message || err));
+        return;
       }
 
-      if (map) {
-        map.on('error', (e) => {
-          const msg = e && e.error ? (e.error.message || String(e.error)) : 'Map rendering/tile error';
-          setDiagnostic(`Map notice: ${msg}`);
-        });
+      map.on('error', function (e) {
+        const msg = e && e.error ? (e.error.message || String(e.error)) : 'Map rendering/tile error';
+        setDiagnostic('Map notice: ' + msg);
+      });
 
-        setTimeout(() => {
-          if (!mapLoaded) {
-            setDiagnostic('Map load event delayed (>5s) — trying overlay setup directly…');
-            try {
-              ensureOverlayLayers();
-              refreshBoundariesAndParcels();
-            } catch (err) {
-              setDiagnostic(`Fallback overlay error: ${err.message}`);
+      setTimeout(function () {
+        if (!mapLoaded) {
+          setDiagnostic('Map load delayed (>5s) -- initializing overlays directly...');
+          try {
+            ensureOverlayLayers();
+            refreshBoundariesAndParcels();
+          } catch (err) {
+            setDiagnostic('Fallback overlay error: ' + err.message);
+          }
+        }
+      }, 5000);
+
+      function getEffectiveTier(zoom) {
+        if (state.tierMode !== 'auto') return state.tierMode;
+        if (zoom >= state.thresholds.parcel) return 'parcel';
+        if (zoom >= state.thresholds.town) return 'town';
+        if (zoom >= state.thresholds.county) return 'county';
+        if (zoom >= state.thresholds.state) return 'state';
+        return 'country';
+      }
+
+      function tierToAdminLevel(tier) {
+        if (tier === 'country') return 2;
+        if (tier === 'state') return 4;
+        if (tier === 'county') return 6;
+        if (tier === 'town') return 8;
+        return null;
+      }
+
+      function ensureOverlayLayers() {
+        if (!map.getSource('boundary-source')) {
+          map.addSource('boundary-source', {
+            type: 'geojson',
+            data: { type: 'FeatureCollection', features: [] }
+          });
+        }
+
+        if (!map.getLayer('boundary-fill')) {
+          map.addLayer({
+            id: 'boundary-fill',
+            type: 'fill',
+            source: 'boundary-source',
+            paint: {
+              'fill-color': ['coalesce', ['get', '_atlasColor'], '#F4B6C2'],
+              'fill-opacity': state.opacity
             }
-          }
-        }, 5000);
-
-        function getEffectiveTier(zoom) {
-          if (state.tierMode !== 'auto') return state.tierMode;
-          if (zoom >= state.thresholds.parcel) return 'parcel';
-          if (zoom >= state.thresholds.town) return 'town';
-          if (zoom >= state.thresholds.county) return 'county';
-          if (zoom >= state.thresholds.state) return 'state';
-          return 'country';
+          });
         }
 
-        function tierToAdminLevel(tier) {
-          switch (tier) {
-            case 'country': return 2;
-            case 'state': return 4;
-            case 'county': return 6;
-            case 'town': return 8;
-            default: return null;
-          }
+        if (!map.getLayer('boundary-outline')) {
+          map.addLayer({
+            id: 'boundary-outline',
+            type: 'line',
+            source: 'boundary-source',
+            paint: {
+              'line-color': '#37474f',
+              'line-width': 1.2,
+              'line-opacity': 0.85
+            }
+          });
         }
 
-        function ensureOverlayLayers() {
-          if (!map.getSource('boundary-source')) {
-            map.addSource('boundary-source', {
-              type: 'geojson',
-              data: { type: 'FeatureCollection', features: [] }
-            });
-          }
-
-          if (!map.getLayer('boundary-fill')) {
-            map.addLayer({
-              id: 'boundary-fill',
-              type: 'fill',
-              source: 'boundary-source',
-              paint: {
-                'fill-color': ['coalesce', ['get', '_atlasColor'], '#F4B6C2'],
-                'fill-opacity': state.opacity
-              }
-            });
-          }
-
-          if (!map.getLayer('boundary-outline')) {
-            map.addLayer({
-              id: 'boundary-outline',
-              type: 'line',
-              source: 'boundary-source',
-              paint: {
-                'line-color': '#37474f',
-                'line-width': 1.2,
-                'line-opacity': 0.85
-              }
-            });
-          }
-
-          if (!map.getSource('parcel-source')) {
-            map.addSource('parcel-source', {
-              type: 'geojson',
-              data: { type: 'FeatureCollection', features: [] }
-            });
-          }
-
-          if (!map.getLayer('parcel-fill')) {
-            map.addLayer({
-              id: 'parcel-fill',
-              type: 'fill',
-              source: 'parcel-source',
-              paint: {
-                'fill-color': ['coalesce', ['get', '_atlasColor'], '#B7E1CD'],
-                'fill-opacity': state.opacity * 0.85
-              }
-            });
-          }
-
-          if (!map.getLayer('parcel-outline')) {
-            map.addLayer({
-              id: 'parcel-outline',
-              type: 'line',
-              source: 'parcel-source',
-              paint: {
-                'line-color': '#263238',
-                'line-width': 1
-              }
-            });
-          }
+        if (!map.getSource('parcel-source')) {
+          map.addSource('parcel-source', {
+            type: 'geojson',
+            data: { type: 'FeatureCollection', features: [] }
+          });
         }
 
-        async function ensureCountriesLoaded() {
-          const cacheKey = `l2:${state.l2Url}`;
-          if (featureCache.has(cacheKey)) {
-            return featureCache.get(cacheKey);
-          }
-          setDiagnostic(`Fetching Countries from ${state.l2Url}…`);
-          const resp = await fetch(state.l2Url);
-          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-          const rawGeo = await resp.json();
-          const colored = assignAtlasColors(rawGeo.features || [], 2);
-          featureCache.set(cacheKey, colored);
+        if (!map.getLayer('parcel-fill')) {
+          map.addLayer({
+            id: 'parcel-fill',
+            type: 'fill',
+            source: 'parcel-source',
+            paint: {
+              'fill-color': ['coalesce', ['get', '_atlasColor'], '#B7E1CD'],
+              'fill-opacity': state.opacity * 0.85
+            }
+          });
+        }
 
-          countryIndex = colored.features.map((f) => ({
+        if (!map.getLayer('parcel-outline')) {
+          map.addLayer({
+            id: 'parcel-outline',
+            type: 'line',
+            source: 'parcel-source',
+            paint: {
+              'line-color': '#263238',
+              'line-width': 1
+            }
+          });
+        }
+      }
+
+      async function ensureCountriesLoaded() {
+        const cacheKey = 'l2:' + state.l2Url;
+        if (featureCache.has(cacheKey)) {
+          return featureCache.get(cacheKey);
+        }
+        setDiagnostic('Fetching Countries from ' + state.l2Url + '...');
+        const resp = await fetch(state.l2Url);
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const rawGeo = await resp.json();
+        const colored = assignAtlasColors(rawGeo.features || [], 2);
+        featureCache.set(cacheKey, colored);
+
+        countryIndex = colored.features.map(function (f) {
+          return {
             iso: getCountryISO(f.properties),
             bbox: computeFeatureBBox(f.geometry),
             feature: f
-          })).filter((entry) => entry.iso);
+          };
+        }).filter(function (entry) { return Boolean(entry.iso); });
 
-          return colored;
+        return colored;
+      }
+
+      async function ensureAdmin1Manifest() {
+        if (admin1Manifest) return admin1Manifest;
+        const baseDir = state.l4Dir.replace(/\/$/, '');
+        const manifestUrl = baseDir + '/manifest.json';
+        const resp = await fetch(manifestUrl);
+        if (!resp.ok) throw new Error('manifest HTTP ' + resp.status);
+        admin1Manifest = await resp.json();
+        return admin1Manifest;
+      }
+
+      function getViewportBBoxWithAntimeridian() {
+        const b = map.getBounds();
+        let west = b.getWest();
+        let east = b.getEast();
+        const south = b.getSouth();
+        const north = b.getNorth();
+
+        west = ((west + 180) % 360 + 360) % 360 - 180;
+        east = ((east + 180) % 360 + 360) % 360 - 180;
+
+        if (b.getEast() - b.getWest() >= 360) {
+          return [[-180, south, 180, north]];
         }
-
-        async function ensureAdmin1Manifest() {
-          if (admin1Manifest) return admin1Manifest;
-          const baseDir = state.l4Dir.replace(/\/$/, '');
-          const manifestUrl = `${baseDir}/manifest.json`;
-          const resp = await fetch(manifestUrl);
-          if (!resp.ok) throw new Error(`manifest HTTP ${resp.status}`);
-          admin1Manifest = await resp.json();
-          return admin1Manifest;
+        if (west <= east) {
+          return [[west, south, east, north]];
         }
+        return [
+          [west, south, 180, north],
+          [-180, south, east, north]
+        ];
+      }
 
-        function getViewportBBoxWithAntimeridian() {
-          const b = map.getBounds();
-          let west = b.getWest();
-          let east = b.getEast();
-          const south = b.getSouth();
-          const north = b.getNorth();
+      function getVisibleCountries() {
+        if (!countryIndex || countryIndex.length === 0) return [];
+        const viewBoxes = getViewportBBoxWithAntimeridian();
+        return countryIndex.filter(function (entry) {
+          return viewBoxes.some(function (vb) { return bboxIntersects(entry.bbox, vb); });
+        });
+      }
 
-          west = ((west + 180) % 360 + 360) % 360 - 180;
-          east = ((east + 180) % 360 + 360) % 360 - 180;
+      async function loadAdmin1ForViewport() {
+        await ensureCountriesLoaded();
+        const manifest = await ensureAdmin1Manifest();
+        const visible = getVisibleCountries();
+        const baseDir = state.l4Dir.replace(/\/$/, '');
 
-          if (b.getEast() - b.getWest() >= 360) {
-            return [[-180, south, 180, north]];
+        const isosToFetch = [];
+        const microstateFallbacks = [];
+
+        for (let i = 0; i < visible.length; i++) {
+          const c = visible[i];
+          if (manifest[c.iso]) {
+            isosToFetch.push(c.iso);
+          } else {
+            microstateFallbacks.push(c.feature);
           }
-          if (west <= east) {
-            return [[west, south, east, north]];
+        }
+
+        const cappedIsos = isosToFetch.slice(0, 18);
+
+        const perCountryCollections = await Promise.all(
+          cappedIsos.map(async function (iso) {
+            const key = 'l4:' + baseDir + ':' + iso;
+            if (featureCache.has(key)) return featureCache.get(key);
+            const url = baseDir + '/' + iso + '.geojson';
+            const resp = await fetch(url);
+            if (!resp.ok) throw new Error(iso + '.geojson HTTP ' + resp.status);
+            const rawGeo = await resp.json();
+            const colored = assignAtlasColors(rawGeo.features || [], 4);
+            featureCache.set(key, colored);
+            return colored;
+          })
+        );
+
+        const mergedFeatures = [];
+        for (let i = 0; i < perCountryCollections.length; i++) {
+          const fc = perCountryCollections[i];
+          if (fc && fc.features) mergedFeatures.push.apply(mergedFeatures, fc.features);
+        }
+        for (let i = 0; i < microstateFallbacks.length; i++) {
+          mergedFeatures.push(microstateFallbacks[i]);
+        }
+
+        return {
+          fc: { type: 'FeatureCollection', features: mergedFeatures },
+          loadedIsos: cappedIsos,
+          truncatedCount: Math.max(0, isosToFetch.length - cappedIsos.length)
+        };
+      }
+
+      async function loadStaticGeoJSON(cacheKey, url, adminLevel, label) {
+        if (featureCache.has(cacheKey)) {
+          return featureCache.get(cacheKey);
+        }
+        setDiagnostic('Fetching ' + label + ' from ' + url + '...');
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const rawGeo = await resp.json();
+        const colored = assignAtlasColors(rawGeo.features || [], adminLevel);
+        featureCache.set(cacheKey, colored);
+        return colored;
+      }
+
+      async function refreshBoundariesAndParcels() {
+        const token = ++activeRequestToken;
+        ensureOverlayLayers();
+
+        const zoom = map.getZoom();
+        const tier = getEffectiveTier(zoom);
+        const adminLevel = tierToAdminLevel(tier);
+        const levelBadge = adminLevel ? ' (L' + adminLevel + ')' : '';
+
+        document.getElementById('active-tier-label').textContent =
+          'Tier: ' + (state.tierMode === 'auto' ? 'Auto -> ' : '') + tier.toUpperCase() + levelBadge;
+        document.getElementById('zoom-readout').textContent =
+          'Zoom: ' + zoom.toFixed(1) + ' | Tap polygon for info';
+
+        if (tier === 'parcel') {
+          map.setLayoutProperty('boundary-fill', 'visibility', 'none');
+          map.setLayoutProperty('boundary-outline', 'visibility', 'none');
+          map.setLayoutProperty('parcel-fill', 'visibility', 'visible');
+          map.setLayoutProperty('parcel-outline', 'visibility', 'visible');
+
+          if (!state.parcelUrl) {
+            setDiagnostic('Parcel tier active: paste an ArcGIS FeatureServer URL in Controls.');
+            return;
           }
-          return [
-            [west, south, 180, north],
-            [-180, south, east, north]
-          ];
-        }
 
-        function getVisibleCountries() {
-          if (!countryIndex || countryIndex.length === 0) return [];
-          const viewBoxes = getViewportBBoxWithAntimeridian();
-          return countryIndex.filter((entry) =>
-            viewBoxes.some((vb) => bboxIntersects(entry.bbox, vb))
-          );
-        }
+          const bounds = map.getBounds();
+          const s = bounds.getSouth().toFixed(4);
+          const w = bounds.getWest().toFixed(4);
+          const n = bounds.getNorth().toFixed(4);
+          const e = bounds.getEast().toFixed(4);
+          const pKey = 'parcel:' + state.parcelUrl + ':' + w + ',' + s + ',' + e + ',' + n;
 
-        async function loadAdmin1ForViewport() {
-          await ensureCountriesLoaded();
-          const manifest = await ensureAdmin1Manifest();
-          const visible = getVisibleCountries();
-          const baseDir = state.l4Dir.replace(/\/$/, '');
+          if (featureCache.has(pKey)) {
+            const cached = featureCache.get(pKey);
+            map.getSource('parcel-source').setData(cached);
+            setDiagnostic('Cached ' + cached.features.length + ' parcels.');
+            return;
+          }
 
-          const isosToFetch = [];
-          const microstateFallbacks = [];
+          try {
+            setDiagnostic('Fetching parcels from ArcGIS FeatureServer...');
+            const url = new URL(state.parcelUrl.replace(/\/$/, '') + '/query');
+            url.searchParams.set('where', '1=1');
+            url.searchParams.set('geometry', w + ',' + s + ',' + e + ',' + n);
+            url.searchParams.set('geometryType', 'esriGeometryEnvelope');
+            url.searchParams.set('inSR', '4326');
+            url.searchParams.set('spatialRel', 'esriSpatialRelIntersects');
+            url.searchParams.set('outFields', '*');
+            url.searchParams.set('resultRecordCount', String(state.maxParcelsPerQuery));
+            url.searchParams.set('outSR', '4326');
+            url.searchParams.set('f', 'geojson');
 
-          for (const c of visible) {
-            if (manifest[c.iso]) {
-              isosToFetch.push(c.iso);
-            } else {
-              microstateFallbacks.push(c.feature);
+            const resp = await fetch(url.toString());
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            const rawGeo = await resp.json();
+            if (token !== activeRequestToken) return;
+            const colored = assignAtlasColors(rawGeo.features || [], null);
+            featureCache.set(pKey, colored);
+            map.getSource('parcel-source').setData(colored);
+            setDiagnostic('Loaded ' + colored.features.length + ' parcels.');
+          } catch (err) {
+            if (token === activeRequestToken) {
+              setDiagnostic('Parcel error: ' + err.message);
             }
           }
-
-          const cappedIsos = isosToFetch.slice(0, 18);
-
-          const perCountryCollections = await Promise.all(
-            cappedIsos.map(async (iso) => {
-              const key = `l4:${baseDir}:${iso}`;
-              if (featureCache.has(key)) return featureCache.get(key);
-              const url = `${baseDir}/${iso}.geojson`;
-              const resp = await fetch(url);
-              if (!resp.ok) throw new Error(`${iso}.geojson HTTP ${resp.status}`);
-              const rawGeo = await resp.json();
-              const colored = assignAtlasColors(rawGeo.features || [], 4);
-              featureCache.set(key, colored);
-              return colored;
-            })
-          );
-
-          const mergedFeatures = [];
-          for (const fc of perCountryCollections) {
-            if (fc && fc.features) mergedFeatures.push(...fc.features);
-          }
-          for (const mf of microstateFallbacks) {
-            mergedFeatures.push(mf);
-          }
-
-          return {
-            fc: { type: 'FeatureCollection', features: mergedFeatures },
-            loadedIsos: cappedIsos,
-            truncatedCount: Math.max(0, isosToFetch.length - cappedIsos.length)
-          };
+          return;
         }
 
-        async function loadStaticGeoJSON(cacheKey, url, adminLevel, label) {
-          if (featureCache.has(cacheKey)) {
-            return featureCache.get(cacheKey);
+        map.setLayoutProperty('parcel-fill', 'visibility', 'none');
+        map.setLayoutProperty('parcel-outline', 'visibility', 'none');
+        map.setLayoutProperty('boundary-fill', 'visibility', 'visible');
+        map.setLayoutProperty('boundary-outline', 'visibility', 'visible');
+
+        if (tier === 'country' && state.l2Url) {
+          try {
+            const colored = await ensureCountriesLoaded();
+            if (token !== activeRequestToken) return;
+            map.getSource('boundary-source').setData(colored);
+            setDiagnostic('Countries (L2): ' + colored.features.length + ' countries loaded & shaded.');
+            return;
+          } catch (err) {
+            if (token === activeRequestToken) {
+              setDiagnostic('Countries fetch failed (' + err.message + ') -- showing fallback.');
+            }
           }
-          setDiagnostic(`Fetching ${label} from ${url}…`);
-          const resp = await fetch(url);
+        }
+
+        if (tier === 'state' && state.l4Dir) {
+          try {
+            const res = await loadAdmin1ForViewport();
+            if (token !== activeRequestToken) return;
+            if (res.fc.features.length > 0) {
+              map.getSource('boundary-source').setData(res.fc);
+              const isoLabel = res.loadedIsos.length > 0 ? res.loadedIsos.join(', ') : 'viewport';
+              const extraNote = res.truncatedCount > 0 ? ' (+' + res.truncatedCount + ' more -- zoom in)' : '';
+              setDiagnostic('States/Provinces (L4): ' + res.fc.features.length + ' subdivisions [' + isoLabel + ']' + extraNote);
+              return;
+            }
+          } catch (err) {
+            if (token === activeRequestToken) {
+              setDiagnostic('Admin-1 fetch failed (' + err.message + ') -- showing starter shape.');
+            }
+          }
+        }
+
+        if (tier === 'county' && state.l6Url) {
+          try {
+            const colored = await loadStaticGeoJSON('l6:' + state.l6Url, state.l6Url, 6, 'Counties');
+            if (token !== activeRequestToken) return;
+            map.getSource('boundary-source').setData(colored);
+            setDiagnostic('Counties (L6): ' + colored.features.length + ' polygons loaded.');
+            return;
+          } catch (err) {
+            if (token === activeRequestToken) {
+              setDiagnostic('County fetch failed (' + err.message + ') -- showing starter shape.');
+            }
+          }
+        }
+
+        const fallback = BUILTIN_FALLBACKS[tier] || BUILTIN_FALLBACKS.country;
+        const colored = assignAtlasColors(fallback.features || [], adminLevel);
+        map.getSource('boundary-source').setData(colored);
+        setDiagnostic(tier.toUpperCase() + ' (L' + adminLevel + '): ' + colored.features.length + ' starter shape(s) active.');
+      }
+
+      map.on('load', function () {
+        mapLoaded = true;
+        setDiagnostic('Map canvas ready | Loading countries...');
+        ensureOverlayLayers();
+        refreshBoundariesAndParcels();
+      });
+
+      map.on('moveend', function () {
+        refreshBoundariesAndParcels();
+      });
+
+      map.on('click', ['boundary-fill', 'parcel-fill'], function (e) {
+        const f = e.features && e.features[0];
+        if (!f) return;
+        const p = f.properties || {};
+        const name = p._displayName || getFeatureDisplayName(p, 'Feature');
+        const lvl = p._adminLevel ? ' | L' + p._adminLevel : '';
+        const parent = p.admin && p.admin !== name
+          ? '<br><span style="color:#55626d;font-size:11px;">' + p.admin + (p.type_en ? ' | ' + p.type_en : '') + (p.iso_3166_2 ? ' (' + p.iso_3166_2 + ')' : '') + '</span>'
+          : '';
+        new maplibregl.Popup()
+          .setLngLat(e.lngLat)
+          .setHTML('<strong>' + String(name) + '</strong>' + lvl + parent)
+          .addTo(map);
+      });
+
+      document.getElementById('locate-btn').addEventListener('click', function () {
+        if (!('geolocation' in navigator)) {
+          setDiagnostic('Geolocation is not available in this browser.');
+          return;
+        }
+        setDiagnostic('Locating device...');
+        navigator.geolocation.getCurrentPosition(
+          function (pos) {
+            map.flyTo({
+              center: [pos.coords.longitude, pos.coords.latitude],
+              zoom: Math.max(map.getZoom(), 5.5)
+            });
+          },
+          function (err) {
+            setDiagnostic('Location error: ' + err.message);
+          },
+          { enableHighAccuracy: true, timeout: 8000 }
+        );
+      });
+
+      document.getElementById('refresh-borders-btn').addEventListener('click', function () {
+        featureCache.clear();
+        countryIndex = null;
+        admin1Manifest = null;
+        refreshBoundariesAndParcels();
+      });
+
+      document.querySelectorAll('#basemap-controls .chip-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          document.querySelectorAll('#basemap-controls .chip-btn').forEach(function (b) { b.classList.remove('active'); });
+          btn.classList.add('active');
+          state.basemap = btn.dataset.basemap;
+          map.setStyle(buildBaseStyle(state.basemap));
+          map.once('styledata', function () {
+            ensureOverlayLayers();
+            refreshBoundariesAndParcels();
+          });
+        });
+      });
+
+      document.querySelectorAll('#tier-controls .chip-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          document.querySelectorAll('#tier-controls .chip-btn').forEach(function (b) { b.classList.remove('active'); });
+          btn.classList.add('active');
+          state.tierMode = btn.dataset.tier;
+          refreshBoundariesAndParcels();
+        });
+      });
+
+      const slider = document.getElementById('opacity-slider');
+      const opacityLabel = document.getElementById('opacity-val');
+      slider.addEventListener('input', function () {
+        const pct = Number(slider.value);
+        state.opacity = pct / 100;
+        opacityLabel.textContent = pct + '%';
+        if (map.getLayer('boundary-fill')) {
+          map.setPaintProperty('boundary-fill', 'fill-opacity', state.opacity);
+        }
+        if (map.getLayer('parcel-fill')) {
+          map.setPaintProperty('parcel-fill', 'fill-opacity', state.opacity * 0.85);
+        }
+      });
+
+      ['state', 'county', 'town', 'parcel'].forEach(function (key) {
+        const input = document.getElementById('z-' + key);
+        input.addEventListener('change', function () {
+          const val = parseFloat(input.value);
+          if (!Number.isNaN(val)) {
+            state.thresholds[key] = val;
+            refreshBoundariesAndParcels();
+          }
+        });
+      });
+
+      document.getElementById('apply-sources-btn').addEventListener('click', function () {
+        state.l2Url = document.getElementById('geojson-l2-input').value.trim();
+        state.l4Dir = document.getElementById('geojson-l4-dir-input').value.trim();
+        state.l6Url = document.getElementById('geojson-l6-input').value.trim();
+        state.parcelUrl = document.getElementById('parcel-url-input').value.trim();
+        localStorage.setItem(STORAGE_L2_URL_KEY, state.l2Url);
+        localStorage.setItem(STORAGE_L4_DIR_KEY, state.l4Dir);
+        localStorage.setItem(STORAGE_L6_URL_KEY, state.l6Url);
+        localStorage.setItem(STORAGE_PARCEL_URL_KEY, state.parcelUrl);
+        featureCache.clear();
+        countryIndex = null;
+        admin1Manifest = null;
+        refreshBoundariesAndParcels();
+      });
+
+      document.querySelectorAll('[data-zoom-set]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const z = Number(btn.dataset.zoomSet);
+          map.zoomTo(z, { duration: 400 });
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
