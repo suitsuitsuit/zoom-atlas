@@ -395,6 +395,9 @@
         <label for="z-town">Towns (L8)</label>
         <input type="number" id="z-town" step="0.5" min="7" max="16" value="10.0" />
 
+        <label for="z-major" title="Cities ranked this important or better show at country zoom, before states (1 = only the very biggest)">Major cities (rank 0-5)</label>
+        <input type="number" id="z-major" step="1" min="0" max="5" value="2" />
+
         <label for="z-parcel">Parcels (Micro)</label>
         <input type="number" id="z-parcel" step="0.5" min="11" max="18" value="13.8" />
       </div>
@@ -421,7 +424,7 @@
   </div>
 
   <div class="attribution-note">
-    Rev 13 | OpenFreeMap &copy; OpenMapTiles | &copy; OpenStreetMap contributors | Natural Earth / Esri
+    Rev 15 | OpenFreeMap &copy; OpenMapTiles | &copy; OpenStreetMap contributors | Natural Earth / Esri
   </div>
 
   <script>
@@ -675,6 +678,44 @@
 
       // Big online maps show state/province names before city names when zooming into a country.
       // Find the place-label layers by what they label, adjust when they appear, and let states win over cities.
+      // place-label layers we manage, so their zoom can follow the shading cutoffs
+      let placeLabelLayers = [];
+      // Major cities (e.g. New York, Los Angeles, Chicago, national capitals) appear at country zoom, ahead of states
+      const MAJOR_CITY_ZOOM = 3;
+      let majorRank = 2;
+      let majorLayers = [];
+      function isLegacyFilter(f) {
+        return Boolean(f) && !/\["(get|match|case|coalesce|has|to-number|literal)"/.test(JSON.stringify(f));
+      }
+      function withRank(orig, major, r, legacy) {
+        let cond;
+        if (legacy) cond = major ? ['<=', 'rank', r] : ['none', ['<=', 'rank', r]];
+        else cond = major ? ['<=', ['coalesce', ['get', 'rank'], 99], r] : ['>', ['coalesce', ['get', 'rank'], 99], r];
+        if (!orig) return cond;
+        if (orig[0] === 'all') return orig.concat([cond]);
+        return ['all', orig, cond];
+      }
+      function rankFor(kind) { return kind === 'capital' ? majorRank + 1 : majorRank; }
+      function syncMajorCities() {
+        majorLayers.forEach(function (m) {
+          const r = rankFor(m.kind);
+          if (map.getLayer(m.id)) map.setFilter(m.id, withRank(m.orig, true, r, m.legacy));
+          if (map.getLayer(m.baseId)) map.setFilter(m.baseId, withRank(m.orig, false, r, m.legacy));
+        });
+      }
+      function placeLabelZoom(kind) {
+        const th = state.tierMode === 'state' ? 2 : state.thresholds.state; // state names appear with state shading
+        if (kind === 'state') return th;
+        if (kind === 'capital') return Math.max(5, th + 0.5);
+        return Math.max(5.5, th + 1); // other cities follow after
+      }
+      function syncPlaceLabelZooms() {
+        placeLabelLayers.forEach(function (p) {
+          const minz = placeLabelZoom(p.kind);
+          if (map.getLayer(p.id)) map.setLayerZoomRange(p.id, minz, Math.max(p.maxzoom, minz + 3));
+        });
+      }
+
       function tunePlaceLayers(layers) {
         const kindOf = function (l) {
           if (l.type !== 'symbol' || l['source-layer'] !== 'place') return null;
@@ -693,23 +734,42 @@
           }
           return 'other';
         };
-        const states = [], rest = [];
+        const states = [], rest = [], majors = [];
+        placeLabelLayers = [];
+        majorLayers = [];
         layers.forEach(function (layer) {
           const kind = kindOf(layer);
           const l = kind ? JSON.parse(JSON.stringify(layer)) : layer;
-          if (kind === 'state') { l.minzoom = 3.5; states.push(l); return; }
-          if (kind === 'capital') l.minzoom = Math.max(l.minzoom || 0, 5);
-          if (kind === 'city') l.minzoom = Math.max(l.minzoom || 0, 5.5);
+          if (kind === 'state' || kind === 'capital' || kind === 'city') {
+            const own = l.minzoom || 0;
+            l.minzoom = Math.max(kind === 'state' ? 0 : own, placeLabelZoom(kind));
+            const mz = typeof l.maxzoom === 'number' ? l.maxzoom : 24;
+            if (l.minzoom >= mz) l.maxzoom = l.minzoom + 4; // keep a visible range
+            placeLabelLayers.push({ id: l.id, kind: kind, maxzoom: mz });
+          }
+          if (kind === 'state') { states.push(l); return; }
+          if (kind === 'city' || kind === 'capital') {
+            // split into a "major" copy shown early and the regular layer for everything else
+            const orig = layer.filter, legacy = orig ? isLegacyFilter(orig) : false, r = rankFor(kind);
+            const m = JSON.parse(JSON.stringify(l));
+            m.id = l.id + '-major';
+            m.minzoom = MAJOR_CITY_ZOOM;
+            m.filter = withRank(orig, true, r, legacy);
+            l.filter = withRank(orig, false, r, legacy);
+            majors.push(m);
+            majorLayers.push({ id: m.id, baseId: l.id, orig: orig, legacy: legacy, kind: kind });
+          }
           rest.push(l);
         });
-        if (!states.length) return layers;
+        if (!states.length && !majors.length) return layers;
         // labels later in the list are placed first, so put states just after the last city/town layer
         let insertAt = rest.length;
         for (let i = rest.length - 1; i >= 0; i--) {
           const k = kindOf(rest[i]);
           if (k === 'city' || k === 'capital' || k === 'other') { insertAt = i + 1; break; }
         }
-        return rest.slice(0, insertAt).concat(states, rest.slice(insertAt));
+        // order: ...cities | states | major cities | countries  (later = placed first = wins collisions)
+        return rest.slice(0, insertAt).concat(states, majors, rest.slice(insertAt));
       }
 
       async function buildStyleFor(mode) {
@@ -1324,6 +1384,7 @@
           document.querySelectorAll('#tier-controls .chip-btn').forEach(function (b) { b.classList.remove('active'); });
           btn.classList.add('active');
           state.tierMode = btn.dataset.tier;
+          syncPlaceLabelZooms();
           refreshBoundariesAndParcels();
         });
       });
@@ -1348,9 +1409,15 @@
           const val = parseFloat(input.value);
           if (!Number.isNaN(val)) {
             state.thresholds[key] = val;
+            syncPlaceLabelZooms();
             refreshBoundariesAndParcels();
           }
         });
+      });
+
+      document.getElementById('z-major').addEventListener('change', function () {
+        const v = parseInt(this.value, 10);
+        if (!Number.isNaN(v)) { majorRank = Math.max(0, Math.min(5, v)); syncMajorCities(); }
       });
 
       document.getElementById('apply-sources-btn').addEventListener('click', function () {
