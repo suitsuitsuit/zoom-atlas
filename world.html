@@ -65,7 +65,7 @@
 <canvas id="ras"></canvas>
 <canvas id="vec"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 1</div>
+<div class="tag">World Test 2</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -167,11 +167,42 @@
     setupProjection();
   }
 
-  function setupProjection() {
+  function mapArea() {
+    var top = 50, bottom = Math.max(top + 100, H - panelHeight() - 8);
+    return { top: top, bottom: bottom, cx: W / 2, cy: (top + bottom) / 2 };
+  }
+
+  // Remember the place at the middle of the view and the zoom level
+  function captureView() {
+    if (!projection) return null;
+    var a = mapArea(), c = [a.cx, a.cy];
+    var ll = projection.invert(c);
+    if (!ll || !isFinite(ll[0]) || !isFinite(ll[1])) return null;
+    var back = projection(ll);
+    if (!back || Math.hypot(back[0] - c[0], back[1] - c[1]) > 2) return null; // middle of view is off the map
+    return { ll: ll, k: transform.k };
+  }
+
+  // Rebuild the projection, then put the remembered place back in the middle at the same zoom
+  function rebuildKeepingView(v) {
+    transform = d3.zoomIdentity;
+    var rot = (state.proj === 'ortho' && v) ? [-v.ll[0], -v.ll[1]] : null;
+    setupProjection(rot);
+    var t = d3.zoomIdentity;
+    if (v) {
+      var k = v.k;
+      projection.scale(base.s * k).translate([base.t[0] * k, base.t[1] * k]);
+      var p = projection(v.ll), a = mapArea();
+      if (p && isFinite(p[0])) t = d3.zoomIdentity.translate(a.cx - p[0], a.cy - p[1]).scale(k);
+    }
+    d3.select(vec).call(zoom.transform, t);
+  }
+
+  function setupProjection(rot) {
     projection = PROJ[state.proj].make();
-    projection.rotate(state.proj === 'ortho' ? [-state.center, -20] : [-state.center, 0]);
-    var top = 50, bottom = panelHeight() + 8;
-    projection.fitExtent([[14, top], [W - 14, Math.max(top + 100, H - bottom)]], { type: 'Sphere' });
+    projection.rotate(rot || (state.proj === 'ortho' ? [-state.center, -20] : [-state.center, 0]));
+    var a = mapArea();
+    projection.fitExtent([[14, a.top], [W - 14, a.bottom]], { type: 'Sphere' });
     base = { s: projection.scale(), t: projection.translate() };
     path = d3.geoPath(projection, vctx);
     applyTransform();
@@ -480,7 +511,10 @@
   }
 
   document.querySelectorAll('[data-proj]').forEach(function (b) {
-    b.addEventListener('click', function () { state.proj = b.dataset.proj; syncButtons(); resetZoom(); setupProjection(); });
+    b.addEventListener('click', function () {
+      var v = captureView();
+      state.proj = b.dataset.proj; syncButtons(); rebuildKeepingView(v);
+    });
   });
   document.querySelectorAll('[data-src]').forEach(function (b) {
     b.addEventListener('click', function () { state.src = b.dataset.src; syncButtons(); rasterT = null; drawVectors(); scheduleRaster(10); });
@@ -494,12 +528,17 @@
     state.opacity = op.value / 100; document.getElementById('opacity-val').textContent = op.value + '%'; drawVectors();
   });
   document.getElementById('toggle-panel').addEventListener('click', function () {
+    var v = captureView();
     var hidden = document.body.classList.toggle('hide-panel');
     this.textContent = hidden ? 'Show controls' : 'Hide controls';
-    resetZoom(); setupProjection();
+    rebuildKeepingView(v);
   });
-  var rT = null;
-  window.addEventListener('resize', function () { clearTimeout(rT); rT = setTimeout(function () { resetZoom(); resize(); }, 200); });
+  var rT = null, pendingView = null;
+  window.addEventListener('resize', function () {
+    if (!pendingView) pendingView = captureView();
+    clearTimeout(rT);
+    rT = setTimeout(function () { var v = pendingView; pendingView = null; resize(); rebuildKeepingView(v); }, 200);
+  });
 
   syncButtons();
   resize();
