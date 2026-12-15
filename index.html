@@ -424,7 +424,7 @@
   </div>
 
   <div class="attribution-note">
-    Rev 15 | OpenFreeMap &copy; OpenMapTiles | &copy; OpenStreetMap contributors | Natural Earth / Esri
+    Rev 16 | OpenFreeMap &copy; OpenMapTiles | &copy; OpenStreetMap contributors | Natural Earth / Esri
   </div>
 
   <script>
@@ -680,6 +680,7 @@
       // Find the place-label layers by what they label, adjust when they appear, and let states win over cities.
       // place-label layers we manage, so their zoom can follow the shading cutoffs
       let placeLabelLayers = [];
+      let stateLabelTemplate = null;   // font/size/color of the map style's state labels
       // Major cities (e.g. New York, Los Angeles, Chicago, national capitals) appear at country zoom, ahead of states
       const MAJOR_CITY_ZOOM = 3;
       let majorRank = 2;
@@ -737,10 +738,14 @@
         const states = [], rest = [], majors = [];
         placeLabelLayers = [];
         majorLayers = [];
+        stateLabelTemplate = null;
         layers.forEach(function (layer) {
           const kind = kindOf(layer);
           const l = kind ? JSON.parse(JSON.stringify(layer)) : layer;
-          if (kind === 'state' || kind === 'capital' || kind === 'city') {
+          // The street map only knows official provinces (e.g. Russia's oblasts). State names are drawn
+          // from our own shading files instead, so we drop these layers but keep their look.
+          if (kind === 'state') { if (!stateLabelTemplate) stateLabelTemplate = l; return; }
+          if (kind === 'capital' || kind === 'city') {
             const own = l.minzoom || 0;
             l.minzoom = Math.max(kind === 'state' ? 0 : own, placeLabelZoom(kind));
             const mz = typeof l.maxzoom === 'number' ? l.maxzoom : 24;
@@ -1064,6 +1069,87 @@
             }
           }, beforeId);
         }
+
+        // State/region names from our own shading files, styled like the map's state labels
+        const st = map.getStyle();
+        if (st && st.glyphs && stateLabelTemplate) {
+          if (!map.getSource('region-label-source')) {
+            map.addSource('region-label-source', { type: 'geojson', data: regionLabelData });
+          }
+          if (!map.getLayer('region-labels')) {
+            const t = stateLabelTemplate;
+            const layout = Object.assign({}, t.layout || {}, {
+              'text-field': ['get', 'name'],
+              'symbol-placement': 'point',
+              'text-max-width': 8
+            });
+            delete layout['icon-image'];
+            delete layout.visibility;
+            // major cities stay above state names; everything else below
+            const majorId = (st.layers || []).map(function (l) { return l.id; }).find(function (id) { return /-major$/.test(id); });
+            map.addLayer({ id: 'region-labels', type: 'symbol', source: 'region-label-source', layout: layout, paint: t.paint || {} }, majorId);
+          }
+        }
+      }
+
+      // ---- label points for our state/region shapes ----
+      let regionLabelData = { type: 'FeatureCollection', features: [] };
+      const labelPointCache = new Map();
+      function pointInRing(x, y, ring) {
+        let inside = false;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+          if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+        }
+        return inside;
+      }
+      // a point well inside the largest part of the shape (not the bounding-box middle, which can fall outside)
+      function labelPointFor(geom) {
+        const polys = geom.type === 'Polygon' ? [geom.coordinates] : geom.type === 'MultiPolygon' ? geom.coordinates : [];
+        let best = null, bestA = -1;
+        polys.forEach(function (p) {
+          const r = p[0]; let a = 0;
+          for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]);
+          a = Math.abs(a) * Math.cos(r[0][1] * Math.PI / 180);
+          if (a > bestA) { bestA = a; best = r; }
+        });
+        if (!best) return null;
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        best.forEach(function (c) { if (c[0] < minX) minX = c[0]; if (c[0] > maxX) maxX = c[0]; if (c[1] < minY) minY = c[1]; if (c[1] > maxY) maxY = c[1]; });
+        const k = Math.cos(((minY + maxY) / 2) * Math.PI / 180) || 0.01;
+        const step = Math.max(1, Math.floor(best.length / 300)), edge = [];
+        for (let i = 0; i < best.length; i += step) edge.push(best[i]);
+        let pick = null, pickD = -1;
+        const G = 16;
+        for (let gx = 0; gx < G; gx++) for (let gy = 0; gy < G; gy++) {
+          const x = minX + (gx + 0.5) / G * (maxX - minX), y = minY + (gy + 0.5) / G * (maxY - minY);
+          if (!pointInRing(x, y, best)) continue;
+          let d = Infinity;
+          for (let e = 0; e < edge.length; e++) {
+            const dx = (edge[e][0] - x) * k, dy = edge[e][1] - y, dd = dx * dx + dy * dy;
+            if (dd < d) d = dd;
+          }
+          if (d > pickD) { pickD = d; pick = [x, y]; }
+        }
+        return pick || [(minX + maxX) / 2, (minY + maxY) / 2];
+      }
+      function updateRegionLabels(fc) {
+        const feats = [];
+        if (fc && fc.features) {
+          fc.features.forEach(function (f) {
+            const p = f.properties || {};
+            if (!p.adm0_a3 || !f.geometry) return; // only our state/region files (not whole-country fallbacks)
+            const name = p.name || p._displayName;
+            if (!name) return;
+            const key = p.adm0_a3 + ':' + name;
+            if (!labelPointCache.has(key)) labelPointCache.set(key, labelPointFor(f.geometry));
+            const pt = labelPointCache.get(key);
+            if (pt) feats.push({ type: 'Feature', properties: { name: name }, geometry: { type: 'Point', coordinates: pt } });
+          });
+        }
+        regionLabelData = { type: 'FeatureCollection', features: feats };
+        const src = map.getSource('region-label-source');
+        if (src) src.setData(regionLabelData);
       }
 
       async function ensureCountriesLoaded() {
@@ -1199,6 +1285,7 @@
         const zoom = map.getZoom();
         const tier = getEffectiveTier(zoom);
         const adminLevel = tierToAdminLevel(tier);
+        if (tier !== 'state') updateRegionLabels(null);
         const levelBadge = adminLevel ? ' (L' + adminLevel + ')' : '';
 
         document.getElementById('active-tier-label').textContent =
@@ -1285,6 +1372,7 @@
             if (token !== activeRequestToken) return;
             if (res.fc.features.length > 0) {
               setSourceData('boundary-source', res.fc);
+              updateRegionLabels(res.fc);
               const isoLabel = res.loadedIsos.length > 0 ? res.loadedIsos.join(', ') : 'viewport';
               const extraNote = res.truncatedCount > 0 ? ' (+' + res.truncatedCount + ' more -- zoom in)' : '';
               setDiagnostic('States/Provinces (L4): ' + res.fc.features.length + ' subdivisions [' + isoLabel + ']' + extraNote);
