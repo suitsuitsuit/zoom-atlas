@@ -67,7 +67,7 @@
 <div id="map"></div>
 
 <div class="status" id="status"><b>Starting…</b></div>
-<div class="tag">Basemap Test 2</div>
+<div class="tag">Basemap Test 3</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 
 <div class="panel" id="panel">
@@ -162,8 +162,13 @@
     }
     for (var lat = -75; lat <= 75; lat += 15) {
       var d = []; for (var lo = -180; lo <= 180; lo += 2.5) d.push([lo, lat]);
-      f.push({ type: 'Feature', properties: { eq: lat === 0 }, geometry: { type: 'LineString', coordinates: d } });
+      f.push({ type: 'Feature', properties: { kind: lat === 0 ? 'equator' : 'grid' }, geometry: { type: 'LineString', coordinates: d } });
     }
+    // Tropics of Cancer/Capricorn and Arctic/Antarctic Circles (drawn dashed)
+    [23.44, -23.44, 66.56, -66.56].forEach(function (lt) {
+      var e = []; for (var lo2 = -180; lo2 <= 180; lo2 += 2.5) e.push([lo2, lt]);
+      f.push({ type: 'Feature', properties: { kind: 'special' }, geometry: { type: 'LineString', coordinates: e } });
+    });
     return { type: 'FeatureCollection', features: f };
   }
 
@@ -199,9 +204,11 @@
       { id: 'relief-shade', type: 'hillshade', source: 'demShade', layout: { visibility: 'none' },
         paint: { 'hillshade-exaggeration': 0.45, 'hillshade-shadow-color': '#3e3226',
           'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#5a4a3a', 'hillshade-illumination-direction': 315 } },
-      { id: 'grid-line', type: 'line', source: 'grid',
-        paint: { 'line-color': '#ffffff', 'line-opacity': ['case', ['==', ['get', 'eq'], true], 0.55, 0.3],
-          'line-width': ['case', ['==', ['get', 'eq'], true], 1.2, 0.6] } },
+      { id: 'grid-line', type: 'line', source: 'grid', filter: ['!=', ['get', 'kind'], 'special'],
+        paint: { 'line-color': '#ffffff', 'line-opacity': ['case', ['==', ['get', 'kind'], 'equator'], 0.5, 0.35],
+          'line-width': ['case', ['==', ['get', 'kind'], 'equator'], 0.7, 0.6] } },
+      { id: 'grid-special', type: 'line', source: 'grid', filter: ['==', ['get', 'kind'], 'special'],
+        paint: { 'line-color': '#ffffff', 'line-opacity': 0.45, 'line-width': 0.6, 'line-dasharray': [4, 3] } },
       { id: 'country-fill', type: 'fill', source: 'countries',
         paint: { 'fill-color': '#cccccc', 'fill-opacity': 0.55 } },
       // border band: a thick line pushed inward (positive offset insets polygon outlines)
@@ -245,6 +252,7 @@
     map.setLayoutProperty('country-fill', 'visibility', v);
     map.setLayoutProperty('country-line', 'visibility', v);
     map.setLayoutProperty('grid-line', 'visibility', state.grid ? 'visible' : 'none');
+    map.setLayoutProperty('grid-special', 'visibility', state.grid ? 'visible' : 'none');
     applyColors();
     document.getElementById('globe-btn').classList.toggle('active', state.globe);
     document.getElementById('fills-btn').classList.toggle('active', state.fills);

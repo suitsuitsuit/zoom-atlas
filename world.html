@@ -67,7 +67,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 4</div>
+<div class="tag">World Test 5</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -108,6 +108,8 @@
     <div class="slider"><span>Country color</span><input type="range" id="opacity" min="0" max="100" value="60" /><span class="val" id="opacity-val">60%</span></div>
     <div class="slider"><span>Basemap color</span><input type="range" id="sat" min="0" max="100" value="45" /><span class="val" id="sat-val">45%</span></div>
     <div class="slider"><span>Basemap contrast</span><input type="range" id="con" min="-30" max="60" value="15" /><span class="val" id="con-val">+15</span></div>
+    <div class="slider"><span>Gamma</span><input type="range" id="gamma" min="50" max="250" value="100" /><span class="val" id="gamma-val">1.00</span></div>
+    <div class="slider"><span>Even out</span><input type="range" id="even" min="0" max="100" value="0" /><span class="val" id="even-val">0%</span></div>
   </div>
   <div class="row">
     <div class="label">Center &amp; layers</div>
@@ -168,7 +170,7 @@
 
   var state = {
     proj: 'winkel', src: 'physical', palette: 'atlas', blend: 'multiply', style: 'full', shade: false,
-    grid: true, opacity: 0.6, sat: 0.45, con: 1.15,
+    grid: true, opacity: 0.6, sat: 0.45, con: 1.15, gamma: 1, even: 0,
     lon: 0,   // longitude at the middle of the map (changes when spinning)
     tilt: 20  // latitude at the middle of the globe face
   };
@@ -179,6 +181,11 @@
   var transform = { k: 1, x: 0, y: 0 };
   var projection, path, base, pxPerDeg = 1;
   var countries = null, groups = null, grid = d3.geoGraticule().step([15, 15])();
+  var SPECIAL = [23.44, -23.44, 66.56, -66.56]; // Tropics of Cancer/Capricorn, Arctic/Antarctic Circles
+  function parallel(lat) {
+    var c = []; for (var lo = -180; lo <= 180; lo += 5) c.push([lo, lat]);
+    return { type: 'LineString', coordinates: c };
+  }
   var mosaics = {}, loading = {};
   var rasterCanvas = document.createElement('canvas'), shadeCanvas = document.createElement('canvas');
   var rasterOK = false, shadeOK = false;
@@ -323,6 +330,72 @@
     return loading[key];
   }
 
+  // ---------------- gamma + even out (computed once per setting, not per frame) ----------------
+  // Gamma lifts shadows and midtones while barely touching highlights.
+  // Even out measures each region's broad brightness (a heavily blurred copy) and pulls it toward
+  // a common level, keeping the fine detail (ridges, rivers, dunes) inside every region.
+  function adjusted(key) {
+    var m = mosaics[key];
+    if (!m) return null;
+    var g = state.gamma, ev = state.even;
+    if (g === 1 && ev === 0) return m.data;
+    var akey = g.toFixed(2) + '|' + ev.toFixed(2);
+    if (m.adjKey === akey) return m.adj;
+    var src = m.data, N = S * S, out = new Uint8ClampedArray(N * 4);
+    var glut = new Float32Array(256);
+    for (var v = 0; v < 256; v++) glut[v] = 255 * Math.pow(v / 255, 1 / g);
+    // broad brightness on a coarse grid
+    var C = 128, cs = S / C, low = new Float32Array(C * C);
+    if (ev > 0) {
+      for (var cy = 0; cy < C; cy++) for (var cx = 0; cx < C; cx++) {
+        var sum = 0, cnt = 0;
+        for (var yy = 0; yy < cs; yy += 4) for (var xx = 0; xx < cs; xx += 4) {
+          var p = ((cy * cs + yy) * S + cx * cs + xx) * 4;
+          sum += 0.299 * src[p] + 0.587 * src[p + 1] + 0.114 * src[p + 2]; cnt++;
+        }
+        low[cy * C + cx] = sum / cnt;
+      }
+      // blur the coarse grid (wraps east-west) so regions blend smoothly
+      var tmp = new Float32Array(C * C), R = 4;
+      for (var pass = 0; pass < 3; pass++) {
+        for (var y = 0; y < C; y++) for (var x = 0; x < C; x++) {
+          var s2 = 0; for (var d = -R; d <= R; d++) s2 += low[y * C + ((x + d + C) % C)];
+          tmp[y * C + x] = s2 / (2 * R + 1);
+        }
+        for (var y2 = 0; y2 < C; y2++) for (var x2 = 0; x2 < C; x2++) {
+          var s3 = 0, n3 = 0;
+          for (var d2 = -R; d2 <= R; d2++) { var yy2 = y2 + d2; if (yy2 >= 0 && yy2 < C) { s3 += tmp[yy2 * C + x2]; n3++; } }
+          low[y2 * C + x2] = s3 / n3;
+        }
+      }
+      // turn broad brightness into a gain toward the overall average
+      var mean = 0; for (var q = 0; q < C * C; q++) mean += low[q]; mean /= C * C;
+      var target = Math.max(110, Math.min(160, mean));
+      for (var q2 = 0; q2 < C * C; q2++) low[q2] = Math.max(0.5, Math.min(3, Math.pow(target / Math.max(8, low[q2]), ev)));
+    }
+    for (var yy3 = 0; yy3 < S; yy3++) {
+      var fy = (yy3 + 0.5) / cs - 0.5, iy = Math.max(0, Math.min(C - 2, Math.floor(fy))), ty = Math.max(0, Math.min(1, fy - iy));
+      for (var xx3 = 0; xx3 < S; xx3++) {
+        var o = (yy3 * S + xx3) * 4;
+        var r = src[o], gg = src[o + 1], b = src[o + 2];
+        var L = 0.299 * r + 0.587 * gg + 0.114 * b;
+        var gain = 1;
+        if (ev > 0) {
+          var fx = (xx3 + 0.5) / cs - 0.5, ix = Math.floor(fx), tx = fx - ix;
+          var ix0 = (ix + C) % C, ix1 = (ix + 1 + C) % C;
+          gain = (low[iy * C + ix0] * (1 - tx) + low[iy * C + ix1] * tx) * (1 - ty) +
+                 (low[(iy + 1) * C + ix0] * (1 - tx) + low[(iy + 1) * C + ix1] * tx) * ty;
+        }
+        var L2 = Math.min(255, L * gain);
+        var L3 = glut[L2 | 0] + (glut[Math.min(255, (L2 | 0) + 1)] - glut[L2 | 0]) * (L2 - (L2 | 0));
+        var k = L > 0.5 ? L3 / L : 1;
+        out[o] = r * k; out[o + 1] = gg * k; out[o + 2] = b * k; out[o + 3] = 255;
+      }
+    }
+    m.adjKey = akey; m.adj = out;
+    return out;
+  }
+
   // ---------------- lookup table: screen pixel -> mosaic position ----------------
   // Built with longitude rotation 0; spinning just shifts the mosaic x by lon * S/360.
   var lut = null;
@@ -429,7 +502,7 @@
     var needShade = state.shade && mosaics.shade;
     if (needRaster || needShade) {
       var L = getLUT(r);
-      if (needRaster) { sampleInto(rasterCanvas, L, mosaics[srcKey].data, false, true); rasterOK = true; }
+      if (needRaster) { sampleInto(rasterCanvas, L, adjusted(srcKey), false, true); rasterOK = true; }
       if (needShade) { sampleInto(shadeCanvas, L, mosaics.shade.data, true, false); shadeOK = true; }
     }
 
@@ -452,10 +525,13 @@
     }
 
     if (state.grid) {
+      // classic atlas lines: fine 15-degree grid, equator a touch stronger, tropics and polar circles dashed
       c.beginPath(); path(grid);
-      c.strokeStyle = 'rgba(255,255,255,0.45)'; c.lineWidth = 0.6; c.stroke();
-      c.beginPath(); path({ type: 'LineString', coordinates: [[-180, 0], [-90, 0], [0, 0], [90, 0], [180, 0]] });
-      c.strokeStyle = 'rgba(255,255,255,0.75)'; c.lineWidth = 1; c.stroke();
+      c.strokeStyle = 'rgba(255,255,255,0.42)'; c.lineWidth = 0.6; c.stroke();
+      c.beginPath(); path(parallel(0));
+      c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 0.7; c.stroke();
+      c.beginPath(); SPECIAL.forEach(function (lat) { path(parallel(lat)); });
+      c.setLineDash([4, 3]); c.strokeStyle = 'rgba(255,255,255,0.5)'; c.lineWidth = 0.6; c.stroke(); c.setLineDash([]);
     }
 
     if (groups && state.opacity > 0) {
@@ -674,6 +750,18 @@
   slider('opacity', 'opacity-val', function (v) { return v + '%'; }, function (v) { state.opacity = v / 100; });
   slider('sat', 'sat-val', function (v) { return v + '%'; }, function (v) { state.sat = v / 100; });
   slider('con', 'con-val', function (v) { return (v > 0 ? '+' : '') + v; }, function (v) { state.con = 1 + v / 100; });
+  // gamma and even out rebuild the relief image, so wait until the slider pauses
+  var adjTimer = null;
+  function heavySlider(id, valId, fmt, apply) {
+    var el = document.getElementById(id), vl = document.getElementById(valId);
+    el.addEventListener('input', function () {
+      var v = Number(el.value); vl.textContent = fmt(v);
+      clearTimeout(adjTimer);
+      adjTimer = setTimeout(function () { apply(v); requestDraw(true); }, 150);
+    });
+  }
+  heavySlider('gamma', 'gamma-val', function (v) { return (v / 100).toFixed(2); }, function (v) { state.gamma = v / 100; });
+  heavySlider('even', 'even-val', function (v) { return v + '%'; }, function (v) { state.even = v / 100; });
 
   document.getElementById('toggle-panel').addEventListener('click', function () {
     var v = captureView();
