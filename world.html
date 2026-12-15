@@ -65,7 +65,7 @@
 <canvas id="ras"></canvas>
 <canvas id="vec"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 2</div>
+<div class="tag">World Test 3</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -77,6 +77,7 @@
     <button class="chip" data-proj="equalearth">Equal Earth</button>
     <button class="chip" data-proj="naturalearth">Natural Earth</button>
     <button class="chip" data-proj="mollweide">Mollweide</button>
+    <button class="chip" data-proj="mercator">Web Mercator</button>
     <button class="chip" data-proj="ortho">Globe face</button>
   </div>
   <div class="row">
@@ -123,6 +124,8 @@
       note: 'Natural Earth: soft, rounded compromise; a favorite for reference maps.' },
     mollweide:   { name: 'Mollweide', make: function () { return d3.geoMollweide(); },
       note: 'Mollweide: equal-area ellipse; the whole world as an oval.' },
+    mercator:    { name: 'Web Mercator', make: function () { return d3.geoMercator(); },
+      note: 'Web Mercator: the projection behind Google Maps and nearly every online map (Mercator, 1569). True local shapes, but land near the poles is hugely enlarged: Greenland looks Africa-sized, though Africa is about 14x larger.' },
     ortho:       { name: 'Globe face', make: function () { return d3.geoOrthographic().clipAngle(90); },
       note: 'Globe face (orthographic): one hemisphere, as a physical globe looks from across the room.' }
   };
