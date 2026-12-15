@@ -70,7 +70,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 8</div>
+<div class="tag">World Test 9</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -567,6 +567,59 @@
     return coordLUT;
   }
 
+  // ================= Speed: simpler outlines when zoomed out or moving =================
+  // Detail levels in degrees: dropping points closer together than a screen pixel changes nothing you can see
+  var SIMPLIFY_TOL = [0.5, 0.2, 0.06, 0];
+  function simplifyRing(ring, tol) {
+    if (ring.length <= 8) return ring;
+    var out = [ring[0]], last = ring[0], t2 = tol * tol;
+    for (var i = 1; i < ring.length - 1; i++) {
+      var p = ring[i], dx = p[0] - last[0], dy = p[1] - last[1];
+      if (dx * dx + dy * dy >= t2) { out.push(p); last = p; }
+    }
+    out.push(ring[ring.length - 1]);
+    return out.length >= 4 ? out : null;
+  }
+  function simplifyGeom(g, tol) {
+    if (!g) return g;
+    function poly(rings) {
+      var r = [];
+      for (var i = 0; i < rings.length; i++) { var s2 = simplifyRing(rings[i], tol); if (s2) r.push(s2); else if (i === 0) return null; }
+      return r;
+    }
+    if (g.type === 'Polygon') { var pp = poly(g.coordinates); return pp ? { type: 'Polygon', coordinates: pp } : { type: 'Polygon', coordinates: [g.coordinates[0].slice(0, 4).concat([g.coordinates[0][0]])] }; }
+    if (g.type === 'MultiPolygon') {
+      var polys = [];
+      g.coordinates.forEach(function (c) { var q = poly(c); if (q) polys.push(q); });
+      if (!polys.length) polys.push(g.coordinates[0]);
+      return { type: 'MultiPolygon', coordinates: polys };
+    }
+    return g;
+  }
+  function detailLevel() {
+    var degPerPx = 360 / (Math.max(300, W) * 0.9 * transform.k);
+    var need = degPerPx * (interacting ? 1.6 : 0.5);
+    for (var i = 0; i < SIMPLIFY_TOL.length; i++) if (SIMPLIFY_TOL[i] <= need) return i;
+    return SIMPLIFY_TOL.length - 1;
+  }
+  // Project every country once per frame into reusable shapes (fill, band, borders and color index all share them)
+  var FP = null;
+  function buildFramePaths() {
+    if (!groups) { FP = null; return; }
+    var lv = detailLevel(), gp = [], ice = new Path2D(), all = new Path2D();
+    var pIce = d3.geoPath(projection, ice);
+    for (var gi = 0; gi < 7; gi++) {
+      var p2 = new Path2D(), pg = d3.geoPath(projection, p2), grp = groups[gi];
+      for (var j = 0; j < grp.length; j++) {
+        if (isIce(grp[j])) pIce(grp[j]._lv[lv]); else pg(grp[j]._lv[lv]);
+      }
+      gp.push(grp.length ? p2 : null);
+      all.addPath(p2);
+    }
+    all.addPath(ice);
+    FP = { groups: gp, ice: ice, all: all };
+  }
+
   var idxCanvas = document.createElement('canvas');
   function isIce(f) { return state.iceWhite && f.properties._ice; }
   // Paint each country's palette slot into a hidden image (red channel = slot), at the relief's resolution
@@ -574,18 +627,11 @@
     if (idxCanvas.width !== Lt.w || idxCanvas.height !== Lt.h) { idxCanvas.width = Lt.w; idxCanvas.height = Lt.h; }
     var ic = idxCanvas.getContext('2d');
     ic.setTransform(1, 0, 0, 1, 0, 0); ic.clearRect(0, 0, Lt.w, Lt.h); ic.setTransform(r, 0, 0, r, 0, 0);
-    var p2 = d3.geoPath(projection, ic);
     for (var gi = 0; gi < 7; gi++) {
-      var grp = groups[gi]; if (!grp.length) continue;
-      ic.beginPath();
-      for (var j = 0; j < grp.length; j++) if (!isIce(grp[j])) p2(grp[j]);
-      ic.fillStyle = 'rgb(' + (gi * 32 + 16) + ',0,0)'; ic.fill();
+      if (!FP.groups[gi]) continue;
+      ic.fillStyle = 'rgb(' + (gi * 32 + 16) + ',0,0)'; ic.fill(FP.groups[gi]);
     }
-    if (state.iceWhite) {
-      ic.beginPath();
-      countries.features.forEach(function (f) { if (f.properties._ice) p2(f); });
-      ic.fillStyle = 'rgb(240,0,0)'; ic.fill();
-    }
+    if (state.iceWhite) { ic.fillStyle = 'rgb(240,0,0)'; ic.fill(FP.ice); }
     return ic.getImageData(0, 0, Lt.w, Lt.h).data;
   }
   // light/shadow channel sampled through the same lookup table as the relief (spins along)
@@ -644,19 +690,21 @@
     var needRaster = state.src !== 'none' && mosaics[srcKey];
     var needShade = state.shade && mosaics.shade;
     var advanced = (state.blend === 'coord' || state.blend === 'natural') && groups && countries;
+    var fpDone = false;
     if (needRaster || needShade || advanced) {
       var L = getLUT(r), baseImg = null;
       if (needRaster) { baseImg = sampleInto(rasterCanvas, L, adjusted(srcKey), false, true); rasterOK = true; }
       if (needShade) { sampleInto(shadeCanvas, L, mosaics.shade.data, true, false); shadeOK = true; }
       if (advanced && (state.blend === 'coord' || baseImg)) {
         if (!baseImg && (rasterCanvas.width !== L.w || rasterCanvas.height !== L.h)) { rasterCanvas.width = L.w; rasterCanvas.height = L.h; }
-        applyView();
+        applyView(); projection.precision(interacting ? 1.5 : 0.5); buildFramePaths(); fpDone = true;
         if (composeAdvanced(L, r, baseImg)) rasterOK = true;
       }
     }
 
     applyView();
     projection.precision(interacting ? 1.5 : 0.5);
+    if (!fpDone) buildFramePaths();
     var c = ctx;
     c.setTransform(DPR, 0, 0, DPR, 0, 0);
     c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
@@ -670,7 +718,7 @@
       var g = c.createRadialGradient(W / 2, H / 2, 10, W / 2, H / 2, Math.max(W, H) * 0.6);
       g.addColorStop(0, '#c4dcea'); g.addColorStop(1, '#9cc0d8');
       c.fillStyle = g; c.fill();
-      if (countries && !advanced) { c.beginPath(); path(countries); c.fillStyle = '#f3efe6'; c.fill(); }
+      if (FP && !advanced) { c.fillStyle = '#f3efe6'; c.fill(FP.all); }
       if (rasterOK) { c.imageSmoothingEnabled = true; c.drawImage(rasterCanvas, 0, 0, W, H); }
     }
 
@@ -690,23 +738,21 @@
       // narrow band that grows a little when zoomed in (atlas style: about 2-6 px)
       var band = Math.max(2.2, Math.min(6, 1.8 + 0.7 * transform.k));
       for (var gi = 0; gi < 7; gi++) {
-        var grp = groups[gi]; if (!grp.length) continue;
-        c.beginPath();
-        for (var j = 0; j < grp.length; j++) if (!isIce(grp[j])) path(grp[j]);
+        var gpath = FP.groups[gi]; if (!gpath) continue;
         c.fillStyle = pal[gi]; c.strokeStyle = pal[gi];
         if (state.style === 'full') {
-          c.globalAlpha = state.opacity; c.fill();
+          c.globalAlpha = state.opacity; c.fill(gpath);
         } else {
-          c.globalAlpha = state.opacity * 0.62; c.fill();
+          c.globalAlpha = state.opacity * 0.62; c.fill(gpath);
           // countries of one color never touch, so clipping to the group keeps each band inside its own country
-          c.save(); c.clip();
+          c.save(); c.clip(gpath);
           // gradient band: stacked strokes, each narrower one adds color, so it is strongest at the border and fades inward
           c.lineJoin = 'round';
-          var steps = 5, edgeA = Math.min(1, 0.35 + state.opacity * 0.75);
+          var steps = interacting ? 1 : 5, edgeA = Math.min(1, 0.35 + state.opacity * 0.75);
           for (var st = 0; st < steps; st++) {
             c.globalAlpha = edgeA / steps * 1.6;
             c.lineWidth = band * 2 * (1 - st / steps);
-            c.stroke();
+            c.stroke(gpath);
           }
           c.restore();
         }
@@ -716,9 +762,8 @@
 
     if (shadeOK) c.drawImage(shadeCanvas, 0, 0, W, H);
 
-    if (countries) {
-      c.beginPath(); path(countries);
-      c.strokeStyle = 'rgba(55,44,35,0.75)'; c.lineWidth = Math.min(1.6, 0.55 + 0.22 * transform.k); c.stroke();
+    if (FP) {
+      c.strokeStyle = 'rgba(55,44,35,0.75)'; c.lineWidth = Math.min(1.6, 0.55 + 0.22 * transform.k); c.stroke(FP.all);
     }
     c.beginPath(); path({ type: 'Sphere' });
     c.strokeStyle = 'rgba(40,52,62,0.55)'; c.lineWidth = 1.2; c.stroke();
@@ -1048,6 +1093,7 @@
             var code0 = p.ADM0_A3 || p.adm0_a3 || p.ISO_A3;
             p._ice = code0 === 'GRL' || code0 === 'ATA';
             f.properties = p;
+            f._lv = SIMPLIFY_TOL.map(function (tol) { return tol ? simplifyGeom(f.geometry, tol) : f.geometry; });
             groups[p._m].push(f);
           });
           countries = gj;
