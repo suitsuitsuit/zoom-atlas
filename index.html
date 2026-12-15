@@ -139,6 +139,25 @@
       cursor: pointer;
     }
 
+    .diag-copy {
+      pointer-events: auto;
+      flex-shrink: 0;
+      margin-left: 6px;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(252, 250, 245, 0.94);
+      color: var(--text-main);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 14px rgba(15, 23, 30, 0.08);
+    }
+    .diag-copy svg { width: 15px; height: 15px; }
+    .diag-copy.done { border-color: var(--accent); color: var(--accent); }
+
     .diag-text.expanded {
       display: block;
       -webkit-line-clamp: unset;
@@ -341,6 +360,9 @@
 
   <div class="diag-banner" aria-live="polite">
     <div class="diag-text" id="main-diag" title="Tap to expand or collapse diagnostic log">Status: Starting...</div>
+    <button class="diag-copy" id="copy-diag-btn" type="button" title="Copy status log" aria-label="Copy status log">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+    </button>
   </div>
 
   <div class="drawer" id="controls-drawer" role="dialog" aria-label="Map Controls">
@@ -424,7 +446,7 @@
   </div>
 
   <div class="attribution-note">
-    Rev 16 | OpenFreeMap &copy; OpenMapTiles | &copy; OpenStreetMap contributors | Natural Earth / Esri
+    Rev 17 | OpenFreeMap &copy; OpenMapTiles | &copy; OpenStreetMap contributors | Natural Earth / Esri
   </div>
 
   <script>
@@ -457,6 +479,47 @@
         drawer.classList.toggle('open', isOpen);
         toggleBtn.setAttribute('aria-expanded', String(isOpen));
       }
+
+      // Copy the full status log plus useful context, for pasting into a chat or bug report
+      const copyBtn = document.getElementById('copy-diag-btn');
+      const COPY_ICON = copyBtn.innerHTML;
+      function copyText(text) {
+        if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+        return new Promise(function (resolve, reject) {
+          const ta = document.createElement('textarea');
+          ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+          document.body.appendChild(ta); ta.select();
+          try { document.execCommand('copy') ? resolve() : reject(new Error('copy refused')); } catch (err) { reject(err); }
+          document.body.removeChild(ta);
+        });
+      }
+      copyBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        const lines = [];
+        const attr = document.querySelector('.attribution-note');
+        lines.push('Zoom Atlas ' + ((attr && (attr.textContent.match(/Rev\s*\d+/) || [''])[0]) || ''));
+        lines.push('Copied: ' + new Date().toString());
+        try {
+          if (typeof map !== 'undefined' && map) {
+            const c = map.getCenter();
+            lines.push('Zoom: ' + map.getZoom().toFixed(2) + ' | Center: ' + c.lat.toFixed(4) + ', ' + c.lng.toFixed(4));
+          }
+        } catch (err) { /* map not ready */ }
+        const tier = document.getElementById('active-tier-label');
+        if (tier) lines.push(tier.textContent);
+        const active = document.querySelector('#basemap-controls .chip-btn.active');
+        if (active) lines.push('Base map: ' + active.textContent);
+        lines.push('Browser: ' + navigator.userAgent);
+        lines.push('');
+        lines.push.apply(lines, diagHistory);
+        copyText(lines.join('\n')).then(function () {
+          copyBtn.classList.add('done'); copyBtn.textContent = '\u2713';
+          setTimeout(function () { copyBtn.classList.remove('done'); copyBtn.innerHTML = COPY_ICON; }, 1500);
+        }).catch(function () {
+          mainDiagEl.classList.add('expanded'); renderDiag();
+          setDiagnostic('Could not copy automatically -- log expanded so you can select it.');
+        });
+      });
 
       mainDiagEl.addEventListener('click', function (e) {
         e.stopPropagation();

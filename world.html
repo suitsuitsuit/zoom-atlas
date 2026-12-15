@@ -70,7 +70,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 6</div>
+<div class="tag">World Test 7</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -101,11 +101,14 @@
     <span class="sep"></span>
     <button class="chip" data-blend="normal">See-through</button>
     <button class="chip" data-blend="multiply">Multiply</button>
+    <button class="chip" data-blend="coord">Coordinated</button>
+    <button class="chip" data-blend="natural">Natural tint</button>
     <span class="sep"></span>
     <button class="chip" data-style="full">Full fill</button>
     <button class="chip" data-style="band">Border band</button>
     <span class="sep"></span>
     <button class="chip" id="shade-btn">Shading on top</button>
+    <button class="chip" id="ice-btn">Ice stays white</button>
   </div>
   <div class="row">
     <div class="slider"><span>Country color</span><input type="range" id="opacity" min="0" max="100" value="60" /><span class="val" id="opacity-val">60%</span></div>
@@ -174,7 +177,7 @@
 
   var state = {
     proj: 'winkel', src: 'physical', palette: 'atlas', blend: 'multiply', style: 'full', shade: false,
-    grid: true, labels: true, opacity: 0.6, sat: 0.45, con: 1.15, gamma: 1, even: 0,
+    grid: true, labels: true, iceWhite: true, opacity: 0.6, sat: 0.45, con: 1.15, gamma: 1, even: 0,
     lon: 0,   // longitude at the middle of the map (changes when spinning)
     tilt: 20  // latitude at the middle of the globe face
   };
@@ -297,7 +300,7 @@
     loading.dem = fetchMosaic(DEM_URL, 'elevation').then(function (m) {
       var d = m.data, N = S * S, elev = new Float32Array(N);
       for (var i = 0; i < N; i++) { var p = i * 4; elev[i] = (d[p] * 256 + d[p + 1] + d[p + 2] / 256) - 32768; }
-      var reliefData = new Uint8ClampedArray(N * 4), shadeData = new Uint8ClampedArray(N * 4);
+      var reliefData = new Uint8ClampedArray(N * 4), shadeData = new Uint8ClampedArray(N * 4), lightData = new Uint8ClampedArray(N * 4);
       var azm = (360 - 315 + 90) * Math.PI / 180, zen = Math.PI / 4, cz = Math.cos(zen), sz = Math.sin(zen);
       var exag = 6, circ = 40075016, col = [0, 0, 0];
       for (var y = 0; y < S; y++) {
@@ -315,6 +318,9 @@
           rampColor(e, col);
           var w = e > 0 ? 1 : 0.35, mlt = 1 + w * delta * 1.1, q = j * 4;
           reliefData[q] = col[0] * mlt; reliefData[q + 1] = col[1] * mlt; reliefData[q + 2] = col[2] * mlt; reliefData[q + 3] = 255;
+          // light channel for color-coordinated relief: 128 = flat; tiny bumps ignored so plains stay clean
+          var dz = Math.abs(delta) < 0.03 ? 0 : delta - 0.03 * Math.sign(delta);
+          lightData[q] = e > 0 ? 128 + dz * 180 : 128; lightData[q + 3] = 255;
           if (e > 0 && delta < 0) { shadeData[q] = 35; shadeData[q + 1] = 26; shadeData[q + 2] = 18; shadeData[q + 3] = Math.min(200, -delta * 520); }
           else if (e > 0) { shadeData[q] = 255; shadeData[q + 1] = 255; shadeData[q + 2] = 255; shadeData[q + 3] = Math.min(110, delta * 260); }
           else { shadeData[q + 3] = 0; }
@@ -322,6 +328,7 @@
       }
       mosaics.relief = { data: reliefData, failed: m.failed };
       mosaics.shade = { data: shadeData, failed: m.failed };
+      mosaics.light = { data: lightData, failed: m.failed };
     }).catch(function (err) { delete loading.dem; throw err; });
     return loading.dem;
   }
@@ -479,6 +486,7 @@
       od[o + 3] = withAlpha ? (src[p00 + 3] * w00 + src[p10 + 3] * w10 + src[p01 + 3] * w01 + src[p11 + 3] * w11) : 255;
     }
     c2.putImageData(out, 0, 0);
+    return out;
   }
 
   // ---------------- drawing ----------------
@@ -493,6 +501,137 @@
     idleTimer = setTimeout(function () { interacting = false; if (lastWasLow) requestDraw(); }, 180);
   }
 
+  // ================= Perceptual color (OKLab) =================
+  var S2L = new Float32Array(256);
+  for (var si = 0; si < 256; si++) { var cs = si / 255; S2L[si] = cs <= 0.04045 ? cs / 12.92 : Math.pow((cs + 0.055) / 1.055, 2.4); }
+  var L2S = new Uint8ClampedArray(4096);
+  for (var li = 0; li < 4096; li++) { var cl = li / 4095; L2S[li] = 255 * (cl <= 0.0031308 ? 12.92 * cl : 1.055 * Math.pow(cl, 1 / 2.4) - 0.055); }
+  function lin2s(v) { return L2S[v <= 0 ? 0 : v >= 1 ? 4095 : (v * 4095) | 0]; }
+  function rgb2lab(r, g, b, out) {
+    var R = S2L[r], G = S2L[g], B = S2L[b];
+    var l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+    var m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+    var s3 = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+    out[0] = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s3;
+    out[1] = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s3;
+    out[2] = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s3;
+    return out;
+  }
+  function lab2lin(L, a, b, out) {
+    var l = L + 0.3963377774 * a + 0.2158037573 * b, m = L - 0.1055613458 * a - 0.0638541728 * b, s3 = L - 0.0894841775 * a - 1.2914855480 * b;
+    l = l * l * l; m = m * m * m; s3 = s3 * s3 * s3;
+    out[0] = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s3;
+    out[1] = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s3;
+    out[2] = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s3;
+    return out;
+  }
+  function hex2rgb(h) { var n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
+  function hueToward(h, target, amount) { var d = ((target - h + 540) % 360) - 180; return h + Math.max(-Math.abs(d), Math.min(Math.abs(d), Math.sign(d) * amount)); }
+  // LCh color -> sRGB, pulling chroma in until it fits the screen's gamut
+  function lch2rgb(L, C, h, out) {
+    var lin = [0, 0, 0], hr = h * Math.PI / 180;
+    for (var k = 0; k < 12; k++) {
+      lab2lin(L, C * Math.cos(hr), C * Math.sin(hr), lin);
+      if (lin[0] >= -0.001 && lin[0] <= 1.001 && lin[1] >= -0.001 && lin[1] <= 1.001 && lin[2] >= -0.001 && lin[2] <= 1.001) break;
+      C *= 0.85;
+    }
+    out[0] = lin2s(lin[0]); out[1] = lin2s(lin[1]); out[2] = lin2s(lin[2]);
+    return out;
+  }
+
+  // Color-coordinated relief: shadows are deeper, richer, slightly cooler versions of each country's own color;
+  // sunlit slopes are lighter and slightly warmer; flat ground keeps the pure color. One table per palette color.
+  var ICE_COLOR = '#f2f5f7';
+  var coordKey = '', coordLUT = null;
+  function getCoordLUT() {
+    var key = state.palette + '|' + state.opacity.toFixed(2);
+    if (key === coordKey) return coordLUT;
+    var cols = PALETTES[state.palette].concat([ICE_COLOR]), lab = [0, 0, 0], rgb = [0, 0, 0];
+    var s = state.opacity; // "country color" slider = color strength
+    coordLUT = cols.map(function (hex, idx) {
+      var c0 = hex2rgb(hex); rgb2lab(c0[0], c0[1], c0[2], lab);
+      var L = lab[0], C = Math.hypot(lab[1], lab[2]), h = Math.atan2(lab[2], lab[1]) * 180 / Math.PI;
+      var ice = idx === 7;
+      if (!ice) { C = C * (0.25 + 1.0 * s); L = L + (1 - s) * 0.07; }
+      var t = new Uint8ClampedArray(256 * 3);
+      for (var d = 0; d < 256; d++) {
+        var dl = (d - 128) / 180, L2 = L, C2 = C, h2 = h;
+        if (dl < 0) { L2 = L + dl * (ice ? 0.45 : 0.55); C2 = C * (1 + (-dl) * 0.5) + (ice ? -dl * 0.03 : 0); h2 = hueToward(h, 262, Math.min(18, -dl * 40)); }
+        else if (dl > 0) { L2 = Math.min(0.99, L + dl * 0.35); C2 = C * (1 - dl * 0.25); h2 = hueToward(h, 85, Math.min(8, dl * 25)); }
+        lch2rgb(L2, C2, h2, rgb);
+        t[d * 3] = rgb[0]; t[d * 3 + 1] = rgb[1]; t[d * 3 + 2] = rgb[2];
+      }
+      return t;
+    });
+    coordKey = key;
+    return coordLUT;
+  }
+
+  var idxCanvas = document.createElement('canvas');
+  function isIce(f) { return state.iceWhite && f.properties._ice; }
+  // Paint each country's palette slot into a hidden image (red channel = slot), at the relief's resolution
+  function countryIndexImage(Lt, r) {
+    if (idxCanvas.width !== Lt.w || idxCanvas.height !== Lt.h) { idxCanvas.width = Lt.w; idxCanvas.height = Lt.h; }
+    var ic = idxCanvas.getContext('2d');
+    ic.setTransform(1, 0, 0, 1, 0, 0); ic.clearRect(0, 0, Lt.w, Lt.h); ic.setTransform(r, 0, 0, r, 0, 0);
+    var p2 = d3.geoPath(projection, ic);
+    for (var gi = 0; gi < 7; gi++) {
+      var grp = groups[gi]; if (!grp.length) continue;
+      ic.beginPath();
+      for (var j = 0; j < grp.length; j++) if (!isIce(grp[j])) p2(grp[j]);
+      ic.fillStyle = 'rgb(' + (gi * 32 + 16) + ',0,0)'; ic.fill();
+    }
+    if (state.iceWhite) {
+      ic.beginPath();
+      countries.features.forEach(function (f) { if (f.properties._ice) p2(f); });
+      ic.fillStyle = 'rgb(240,0,0)'; ic.fill();
+    }
+    return ic.getImageData(0, 0, Lt.w, Lt.h).data;
+  }
+  // light/shadow channel sampled through the same lookup table as the relief (spins along)
+  function sampleLight(Lt) {
+    var src = mosaics.light.data, n = Lt.w * Lt.h, out = new Uint8Array(n), shift = state.lon * S / 360;
+    for (var i = 0; i < n; i++) {
+      var mx = Lt.MX[i]; if (mx !== mx) { out[i] = 128; continue; }
+      mx += shift; mx -= S * Math.floor(mx / S);
+      out[i] = src[((Lt.MY[i] | 0) * S + (mx | 0)) * 4];
+    }
+    return out;
+  }
+  // Coordinated / Natural tint: recolor land pixel by pixel, then the result is drawn as the base image
+  function composeAdvanced(Lt, r, base) {
+    var w = Lt.w, h = Lt.h, n = w * h;
+    var img = base || rasterCanvas.getContext('2d').createImageData(w, h);
+    var od = img.data, idx = countryIndexImage(Lt, r);
+    var light = mosaics.light ? sampleLight(Lt) : null;
+    var lab = [0, 0, 0], lin = [0, 0, 0];
+    if (state.blend === 'coord') {
+      var T = getCoordLUT();
+      for (var i = 0; i < n; i++) {
+        var q = i * 4; if (idx[q + 3] < 128) continue;
+        var R = idx[q], slot = R >= 232 ? 7 : Math.max(0, Math.min(6, Math.round((R - 16) / 32)));
+        var d = light ? light[i] : 128, t = T[slot];
+        od[q] = t[d * 3]; od[q + 1] = t[d * 3 + 1]; od[q + 2] = t[d * 3 + 2]; od[q + 3] = 255;
+      }
+    } else { // natural tint: keep the image's light and texture, move its hue toward the country's color
+      if (!base) return null;
+      var pal = PALETTES[state.palette].map(function (hx) { var c0 = hex2rgb(hx); return rgb2lab(c0[0], c0[1], c0[2], [0, 0, 0]); });
+      var s = state.opacity;
+      for (var j = 0; j < n; j++) {
+        var q2 = j * 4; if (idx[q2 + 3] < 128) continue;
+        var R2 = idx[q2]; if (R2 >= 232) continue; // ice keeps its natural look
+        var cl = pal[Math.max(0, Math.min(6, Math.round((R2 - 16) / 32)))];
+        rgb2lab(od[q2], od[q2 + 1], od[q2 + 2], lab);
+        var L3 = lab[0] + (cl[0] - lab[0]) * s * 0.3;
+        var a3 = lab[1] * (1 - s) + cl[1] * s * 1.15, b3 = lab[2] * (1 - s) + cl[2] * s * 1.15;
+        lab2lin(L3, a3, b3, lin);
+        od[q2] = lin2s(lin[0]); od[q2 + 1] = lin2s(lin[1]); od[q2 + 2] = lin2s(lin[2]);
+      }
+    }
+    rasterCanvas.getContext('2d').putImageData(img, 0, 0);
+    return img;
+  }
+
   function draw() {
     drawPending = false;
     if (!projection) return;
@@ -504,10 +643,16 @@
     rasterOK = false; shadeOK = false;
     var needRaster = state.src !== 'none' && mosaics[srcKey];
     var needShade = state.shade && mosaics.shade;
-    if (needRaster || needShade) {
-      var L = getLUT(r);
-      if (needRaster) { sampleInto(rasterCanvas, L, adjusted(srcKey), false, true); rasterOK = true; }
+    var advanced = (state.blend === 'coord' || state.blend === 'natural') && groups && countries;
+    if (needRaster || needShade || advanced) {
+      var L = getLUT(r), baseImg = null;
+      if (needRaster) { baseImg = sampleInto(rasterCanvas, L, adjusted(srcKey), false, true); rasterOK = true; }
       if (needShade) { sampleInto(shadeCanvas, L, mosaics.shade.data, true, false); shadeOK = true; }
+      if (advanced && (state.blend === 'coord' || baseImg)) {
+        if (!baseImg && (rasterCanvas.width !== L.w || rasterCanvas.height !== L.h)) { rasterCanvas.width = L.w; rasterCanvas.height = L.h; }
+        applyView();
+        if (composeAdvanced(L, r, baseImg)) rasterOK = true;
+      }
     }
 
     applyView();
@@ -517,7 +662,7 @@
     c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     c.clearRect(0, 0, W, H);
 
-    if (rasterOK) {
+    if (rasterOK && !(state.src === 'none' && advanced)) {
       c.imageSmoothingEnabled = true;
       c.drawImage(rasterCanvas, 0, 0, W, H);
     } else {
@@ -525,7 +670,8 @@
       var g = c.createRadialGradient(W / 2, H / 2, 10, W / 2, H / 2, Math.max(W, H) * 0.6);
       g.addColorStop(0, '#c4dcea'); g.addColorStop(1, '#9cc0d8');
       c.fillStyle = g; c.fill();
-      if (countries) { c.beginPath(); path(countries); c.fillStyle = '#f3efe6'; c.fill(); }
+      if (countries && !advanced) { c.beginPath(); path(countries); c.fillStyle = '#f3efe6'; c.fill(); }
+      if (rasterOK) { c.imageSmoothingEnabled = true; c.drawImage(rasterCanvas, 0, 0, W, H); }
     }
 
     if (state.grid) {
@@ -538,14 +684,14 @@
       c.setLineDash([4, 3]); c.strokeStyle = 'rgba(255,255,255,0.5)'; c.lineWidth = 0.6; c.stroke(); c.setLineDash([]);
     }
 
-    if (groups && state.opacity > 0) {
+    if (groups && state.opacity > 0 && !advanced) {
       var pal = PALETTES[state.palette];
       c.globalCompositeOperation = state.blend === 'multiply' ? 'multiply' : 'source-over';
       var band = Math.max(3, Math.min(10, 2.5 + 1.3 * transform.k));
       for (var gi = 0; gi < 7; gi++) {
         var grp = groups[gi]; if (!grp.length) continue;
         c.beginPath();
-        for (var j = 0; j < grp.length; j++) path(grp[j]);
+        for (var j = 0; j < grp.length; j++) if (!isIce(grp[j])) path(grp[j]);
         c.fillStyle = pal[gi]; c.strokeStyle = pal[gi];
         if (state.style === 'full') {
           c.globalAlpha = state.opacity; c.fill();
@@ -579,6 +725,7 @@
     if (countries) t += ' · ' + countries.features.length + ' countries';
     if (loading.busy) t += ' · loading…';
     if (loading.err) t += ' · Relief problem: ' + loading.err;
+    if (state.blend === 'natural' && state.src === 'none') t += ' · Natural tint needs a relief choice';
     if (transform.k > 2.2 && state.src !== 'none') t += ' · relief softens this close';
     if (ms != null) t += ' · ' + ms + ' ms';
     setStatus(t);
@@ -890,6 +1037,8 @@
             var p = f.properties || {};
             var m = Number(p.MAPCOLOR7 || p.mapcolor7) || ((idx % 7) + 1);
             p._m = ((m - 1) % 7 + 7) % 7;
+            var code0 = p.ADM0_A3 || p.adm0_a3 || p.ISO_A3;
+            p._ice = code0 === 'GRL' || code0 === 'ATA';
             f.properties = p;
             groups[p._m].push(f);
           });
@@ -906,7 +1055,7 @@
   function useSources() {
     var jobs = [];
     if (state.src !== 'none') jobs.push(ensureSource(state.src));
-    if (state.shade) jobs.push(buildDEM());
+    if (state.shade || state.blend === 'coord') jobs.push(buildDEM());
     loading.busy = true; loading.err = null; requestDraw(true);
     Promise.all(jobs).then(function () { loading.busy = false; requestDraw(true); })
       .catch(function (err) { loading.busy = false; loading.err = err.message; requestDraw(true); });
@@ -1015,7 +1164,14 @@
     document.getElementById('grid-btn').classList.toggle('active', state.grid);
     document.getElementById('labels-btn').classList.toggle('active', state.labels);
     document.getElementById('shade-btn').classList.toggle('active', state.shade);
-    document.getElementById('note').textContent = PROJ[state.proj].note +
+    document.getElementById('ice-btn').classList.toggle('active', state.iceWhite);
+    var BLEND_NOTE = {
+      normal: 'See-through: country color laid over the map.',
+      multiply: 'Multiply: country color tints the map like colored glass.',
+      coord: 'Coordinated: each country in its own color, with shadows and highlights made from that color (needs elevation data; loads once).',
+      natural: 'Natural tint: the map keeps its own light and texture; hues shift toward each country\u2019s color. Slider = tint strength.'
+    };
+    document.getElementById('note').textContent = BLEND_NOTE[state.blend] + ' ' + PROJ[state.proj].note +
       (state.proj === 'ortho' ? '' : ' Drag sideways to spin; flick to let it coast.');
   }
   function on(sel, fn) { document.querySelectorAll(sel).forEach(function (b) { b.addEventListener('click', function () { fn(b); }); }); }
@@ -1023,7 +1179,8 @@
   on('[data-proj]', function (b) { var v = captureView(); state.proj = b.dataset.proj; syncButtons(); rebuildKeepingView(v); });
   on('[data-src]', function (b) { state.src = b.dataset.src; syncButtons(); useSources(); });
   on('[data-pal]', function (b) { state.palette = b.dataset.pal; syncButtons(); requestDraw(true); });
-  on('[data-blend]', function (b) { state.blend = b.dataset.blend; syncButtons(); requestDraw(true); });
+  on('[data-blend]', function (b) { state.blend = b.dataset.blend; syncButtons(); useSources(); });
+  on('#ice-btn', function () { state.iceWhite = !state.iceWhite; syncButtons(); requestDraw(true); });
   on('[data-style]', function (b) { state.style = b.dataset.style; syncButtons(); requestDraw(true); });
   on('#shade-btn', function () { state.shade = !state.shade; syncButtons(); useSources(); });
   on('#grid-btn', function () { state.grid = !state.grid; syncButtons(); requestDraw(true); });
