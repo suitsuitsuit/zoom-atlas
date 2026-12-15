@@ -354,6 +354,7 @@
       <div class="seg-grid" id="basemap-controls">
         <button class="chip-btn active" type="button" data-basemap="streets">Streets</button>
         <button class="chip-btn" type="button" data-basemap="satellite">Satellite</button>
+        <button class="chip-btn" type="button" data-basemap="hybrid">Hybrid</button>
         <button class="chip-btn" type="button" data-basemap="topo">Topo</button>
         <button class="chip-btn" type="button" data-basemap="clean">Clean (No Tiles)</button>
       </div>
@@ -420,7 +421,7 @@
   </div>
 
   <div class="attribution-note">
-    Rev 11 | OpenStreetMap contributors | Natural Earth / Esri
+    Rev 12 | OpenFreeMap &copy; OpenMapTiles | &copy; OpenStreetMap contributors | Natural Earth / Esri
   </div>
 
   <script>
@@ -628,6 +629,122 @@
         return { version: 8, sources, layers };
       }
 
+      // ---- Rev 12: vector street map with English labels drawn above the shading ----
+      const VECTOR_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+      let vectorStyleCache = null;
+      let basemapToken = 0;
+      // English where the map data has it, otherwise the local name
+      const EN_NAME = ['coalesce', ['get', 'name:en'], ['get', 'name_en'], ['get', 'name:latin'], ['get', 'name']];
+
+      function fetchJsonWithTimeout(url, ms) {
+        return Promise.race([
+          fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }),
+          new Promise(function (_, reject) { setTimeout(function () { reject(new Error('timed out after ' + (ms / 1000) + 's')); }, ms); })
+        ]);
+      }
+
+      async function getVectorStyle() {
+        if (!vectorStyleCache) vectorStyleCache = await fetchJsonWithTimeout(VECTOR_STYLE_URL, 5000);
+        return JSON.parse(JSON.stringify(vectorStyleCache));
+      }
+
+      function textUsesName(tf) {
+        try { return JSON.stringify(tf).indexOf('name') !== -1; } catch (e) { return false; }
+      }
+
+      // Switch every name label to English and give all labels a soft halo (road shields and house numbers untouched)
+      function englishizeLayers(layers, hybrid) {
+        return layers.map(function (layer) {
+          if (layer.type !== 'symbol' || !layer.layout || !layer.layout['text-field'] || !textUsesName(layer.layout['text-field'])) return layer;
+          const l = JSON.parse(JSON.stringify(layer));
+          l.layout['text-field'] = EN_NAME;
+          l.paint = l.paint || {};
+          if (hybrid) {
+            l.paint['text-color'] = l['source-layer'] === 'water_name' ? '#d6eaff' : '#ffffff';
+            l.paint['text-halo-color'] = 'rgba(15, 20, 25, 0.85)';
+            l.paint['text-halo-width'] = 1.4;
+            l.paint['text-halo-blur'] = 0.4;
+          } else {
+            l.paint['text-halo-color'] = 'rgba(255, 253, 248, 0.92)';
+            l.paint['text-halo-width'] = 1.5;
+            l.paint['text-halo-blur'] = 0.5;
+          }
+          return l;
+        });
+      }
+
+      async function buildStyleFor(mode) {
+        if (mode === 'streets') {
+          const s = await getVectorStyle();
+          s.layers = englishizeLayers(s.layers, false);
+          return s;
+        }
+        if (mode === 'hybrid') {
+          const v = await getVectorStyle();
+          const keep = ['place', 'water_name', 'transportation_name', 'mountain_peak'];
+          const labels = englishizeLayers(v.layers.filter(function (l) {
+            return l.type === 'symbol' && keep.indexOf(l['source-layer']) !== -1;
+          }), true);
+          const sat = buildBaseStyle('satellite');
+          return {
+            version: 8,
+            glyphs: v.glyphs,
+            sprite: v.sprite,
+            sources: Object.assign({}, sat.sources, v.sources),
+            layers: sat.layers.concat(labels)
+          };
+        }
+        return buildBaseStyle(mode);
+      }
+
+      // The first label layer: shading is slid in underneath it so names stay crisp
+      function firstLabelLayerId() {
+        const st = map.getStyle();
+        const layers = (st && st.layers) || [];
+        for (let i = 0; i < layers.length; i++) {
+          if (layers[i].type === 'symbol') return layers[i].id;
+        }
+        return undefined;
+      }
+
+      function setSourceData(id, data) {
+        try { ensureOverlayLayers(); } catch (e) { /* style still loading */ }
+        const src = map.getSource(id);
+        if (src) src.setData(data);
+      }
+
+      async function applyBasemap(mode) {
+        const token = ++basemapToken;
+        let style;
+        try {
+          style = await buildStyleFor(mode);
+          if (mode === 'streets' || mode === 'hybrid') setDiagnostic('Base map: ' + mode + ' (vector, English labels).');
+        } catch (err) {
+          setDiagnostic('Vector street map unavailable (' + err.message + ') -- using picture tiles with local-language labels.');
+          style = buildBaseStyle(mode === 'hybrid' ? 'satellite' : mode);
+        }
+        if (token !== basemapToken) return;
+        map.setStyle(style, { diff: false });
+        map.once('styledata', function () {
+          ensureOverlayLayers();
+          refreshBoundariesAndParcels();
+        });
+        if (mode === 'streets' || mode === 'hybrid') {
+          // safety switch: if the vector tiles never arrive (e.g. blocked), fall back to picture tiles
+          setTimeout(function () {
+            if (token !== basemapToken || !map.getSource('openmaptiles')) return;
+            let n = 0;
+            try { n = map.querySourceFeatures('openmaptiles', { sourceLayer: 'water' }).length + map.querySourceFeatures('openmaptiles', { sourceLayer: 'place' }).length; } catch (e) { n = 0; }
+            if (n === 0 && !map.isSourceLoaded('openmaptiles')) {
+              setDiagnostic('Vector map tiles did not load (blocked or slow?) -- switched to picture tiles.');
+              basemapToken++;
+              map.setStyle(buildBaseStyle(mode === 'hybrid' ? 'satellite' : 'streets'), { diff: false });
+              map.once('styledata', function () { ensureOverlayLayers(); refreshBoundariesAndParcels(); });
+            }
+          }, 9000);
+        }
+      }
+
       function getFeatureDisplayName(props, fallback) {
         if (!props) return fallback || 'Region';
         return props.NAME || props.ADMIN || props.name || props.NAME_EN || props['name:en'] || props.ADDR || props.OWNER || props.OBJECTID || fallback || 'Region';
@@ -739,7 +856,7 @@
       try {
         map = new maplibregl.Map({
           container: 'map',
-          style: buildBaseStyle(state.basemap),
+          style: buildBaseStyle('clean'),
           center: START_CENTER,
           zoom: 3.2
         });
@@ -747,6 +864,8 @@
         setDiagnostic('MapLibre constructor failed: ' + (err.message || err));
         return;
       }
+
+      applyBasemap(state.basemap);
 
       map.on('error', function (e) {
         const msg = e && e.error ? (e.error.message || String(e.error)) : 'Map rendering/tile error';
@@ -783,6 +902,7 @@
       }
 
       function ensureOverlayLayers() {
+        const beforeId = firstLabelLayerId();
         if (!map.getSource('boundary-source')) {
           map.addSource('boundary-source', {
             type: 'geojson',
@@ -799,7 +919,7 @@
               'fill-color': ['coalesce', ['get', '_atlasColor'], '#F4B6C2'],
               'fill-opacity': state.opacity
             }
-          });
+          }, beforeId);
         }
 
         if (!map.getLayer('boundary-outline')) {
@@ -812,7 +932,7 @@
               'line-width': 1.2,
               'line-opacity': 0.85
             }
-          });
+          }, beforeId);
         }
 
         if (!map.getSource('parcel-source')) {
@@ -831,7 +951,7 @@
               'fill-color': ['coalesce', ['get', '_atlasColor'], '#B7E1CD'],
               'fill-opacity': state.opacity * 0.85
             }
-          });
+          }, beforeId);
         }
 
         if (!map.getLayer('parcel-outline')) {
@@ -843,7 +963,7 @@
               'line-color': '#263238',
               'line-width': 1
             }
-          });
+          }, beforeId);
         }
       }
 
@@ -1007,7 +1127,7 @@
 
           if (featureCache.has(pKey)) {
             const cached = featureCache.get(pKey);
-            map.getSource('parcel-source').setData(cached);
+            setSourceData('parcel-source', cached);
             setDiagnostic('Cached ' + cached.features.length + ' parcels.');
             return;
           }
@@ -1031,7 +1151,7 @@
             if (token !== activeRequestToken) return;
             const colored = assignAtlasColors(rawGeo.features || [], null);
             featureCache.set(pKey, colored);
-            map.getSource('parcel-source').setData(colored);
+            setSourceData('parcel-source', colored);
             setDiagnostic('Loaded ' + colored.features.length + ' parcels.');
           } catch (err) {
             if (token === activeRequestToken) {
@@ -1050,7 +1170,7 @@
           try {
             const colored = await ensureCountriesLoaded();
             if (token !== activeRequestToken) return;
-            map.getSource('boundary-source').setData(colored);
+            setSourceData('boundary-source', colored);
             setDiagnostic('Countries (L2): ' + colored.features.length + ' countries loaded & shaded.');
             return;
           } catch (err) {
@@ -1065,7 +1185,7 @@
             const res = await loadAdmin1ForViewport();
             if (token !== activeRequestToken) return;
             if (res.fc.features.length > 0) {
-              map.getSource('boundary-source').setData(res.fc);
+              setSourceData('boundary-source', res.fc);
               const isoLabel = res.loadedIsos.length > 0 ? res.loadedIsos.join(', ') : 'viewport';
               const extraNote = res.truncatedCount > 0 ? ' (+' + res.truncatedCount + ' more -- zoom in)' : '';
               setDiagnostic('States/Provinces (L4): ' + res.fc.features.length + ' subdivisions [' + isoLabel + ']' + extraNote);
@@ -1082,7 +1202,7 @@
           try {
             const colored = await loadStaticGeoJSON('l6:' + state.l6Url, state.l6Url, 6, 'Counties');
             if (token !== activeRequestToken) return;
-            map.getSource('boundary-source').setData(colored);
+            setSourceData('boundary-source', colored);
             setDiagnostic('Counties (L6): ' + colored.features.length + ' polygons loaded.');
             return;
           } catch (err) {
@@ -1094,7 +1214,7 @@
 
         const fallback = BUILTIN_FALLBACKS[tier] || BUILTIN_FALLBACKS.country;
         const colored = assignAtlasColors(fallback.features || [], adminLevel);
-        map.getSource('boundary-source').setData(colored);
+        setSourceData('boundary-source', colored);
         setDiagnostic(tier.toUpperCase() + ' (L' + adminLevel + '): ' + colored.features.length + ' starter shape(s) active.');
       }
 
@@ -1156,11 +1276,7 @@
           document.querySelectorAll('#basemap-controls .chip-btn').forEach(function (b) { b.classList.remove('active'); });
           btn.classList.add('active');
           state.basemap = btn.dataset.basemap;
-          map.setStyle(buildBaseStyle(state.basemap));
-          map.once('styledata', function () {
-            ensureOverlayLayers();
-            refreshBoundariesAndParcels();
-          });
+          applyBasemap(state.basemap);
         });
       });
 
