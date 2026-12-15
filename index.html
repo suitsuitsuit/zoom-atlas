@@ -421,7 +421,7 @@
   </div>
 
   <div class="attribution-note">
-    Rev 12 | OpenFreeMap &copy; OpenMapTiles | &copy; OpenStreetMap contributors | Natural Earth / Esri
+    Rev 13 | OpenFreeMap &copy; OpenMapTiles | &copy; OpenStreetMap contributors | Natural Earth / Esri
   </div>
 
   <script>
@@ -673,18 +673,57 @@
         });
       }
 
+      // Big online maps show state/province names before city names when zooming into a country.
+      // Find the place-label layers by what they label, adjust when they appear, and let states win over cities.
+      function tunePlaceLayers(layers) {
+        const kindOf = function (l) {
+          if (l.type !== 'symbol' || l['source-layer'] !== 'place') return null;
+          const f = JSON.stringify(l.filter || '');
+          // true only when the filter selects this class (not when it excludes it with "!=")
+          const selects = function (val) {
+            const eq = new RegExp('\\["==",(\\["get","class"\\]|"class"),"' + val + '"\\]').test(f);
+            const inList = /"in"/.test(f) && f.indexOf('"' + val + '"') !== -1 && f.indexOf('"!=","class","' + val + '"') === -1;
+            return eq || inList;
+          };
+          if (selects('state') || selects('province')) return 'state';
+          if (selects('country') || selects('continent')) return 'country';
+          if (selects('city')) {
+            const cap = /capital/.test(l.id) || /"==",(\["get","capital"\]|"capital")/.test(f);
+            return cap ? 'capital' : 'city';
+          }
+          return 'other';
+        };
+        const states = [], rest = [];
+        layers.forEach(function (layer) {
+          const kind = kindOf(layer);
+          const l = kind ? JSON.parse(JSON.stringify(layer)) : layer;
+          if (kind === 'state') { l.minzoom = 3.5; states.push(l); return; }
+          if (kind === 'capital') l.minzoom = Math.max(l.minzoom || 0, 5);
+          if (kind === 'city') l.minzoom = Math.max(l.minzoom || 0, 5.5);
+          rest.push(l);
+        });
+        if (!states.length) return layers;
+        // labels later in the list are placed first, so put states just after the last city/town layer
+        let insertAt = rest.length;
+        for (let i = rest.length - 1; i >= 0; i--) {
+          const k = kindOf(rest[i]);
+          if (k === 'city' || k === 'capital' || k === 'other') { insertAt = i + 1; break; }
+        }
+        return rest.slice(0, insertAt).concat(states, rest.slice(insertAt));
+      }
+
       async function buildStyleFor(mode) {
         if (mode === 'streets') {
           const s = await getVectorStyle();
-          s.layers = englishizeLayers(s.layers, false);
+          s.layers = tunePlaceLayers(englishizeLayers(s.layers, false));
           return s;
         }
         if (mode === 'hybrid') {
           const v = await getVectorStyle();
           const keep = ['place', 'water_name', 'transportation_name', 'mountain_peak'];
-          const labels = englishizeLayers(v.layers.filter(function (l) {
+          const labels = tunePlaceLayers(englishizeLayers(v.layers.filter(function (l) {
             return l.type === 'symbol' && keep.indexOf(l['source-layer']) !== -1;
-          }), true);
+          }), true));
           const sat = buildBaseStyle('satellite');
           return {
             version: 8,
