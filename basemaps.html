@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<link rel="icon" href="data:," />
+<title>Zoom Atlas - Basemap Test</title>
+<link href="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css" rel="stylesheet" />
+<script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+<style>
+  :root {
+    --panel: rgba(252, 250, 245, 0.94);
+    --ink: #1b242b;
+    --muted: #5a6670;
+    --line: rgba(27, 36, 43, 0.14);
+    --accent: #245e52;
+    --shadow: 0 8px 28px rgba(15, 23, 30, 0.16);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1b2a;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; color: var(--ink); }
+  #map { position: fixed; inset: 0; }
+
+  .panel {
+    position: fixed; z-index: 10;
+    left: calc(10px + env(safe-area-inset-left));
+    right: calc(10px + env(safe-area-inset-right));
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    max-width: 560px; margin: 0 auto;
+    background: var(--panel);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow);
+    padding: 10px 12px 12px;
+  }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .row + .row { margin-top: 8px; }
+  .label { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); width: 100%; }
+  button.chip {
+    min-height: 36px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line);
+    background: #fff; color: var(--ink); font-size: 13px; font-weight: 500; cursor: pointer;
+  }
+  button.chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .slider { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 180px; font-size: 12px; }
+  .slider input { flex: 1; accent-color: var(--accent); }
+  .note { font-size: 11.5px; color: var(--muted); line-height: 1.35; margin-top: 6px; }
+  .status {
+    position: fixed; z-index: 10;
+    top: calc(10px + env(safe-area-inset-top));
+    left: calc(10px + env(safe-area-inset-left));
+    max-width: min(78vw, 520px);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+    padding: 7px 10px; font-size: 12px; line-height: 1.3;
+  }
+  .status b { font-weight: 600; }
+  .tag { position: fixed; z-index: 10; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 9px; font-size: 11px; color: var(--muted); }
+  .hide-panel .panel { display: none; }
+  #toggle-panel { position: fixed; z-index: 11; right: calc(10px + env(safe-area-inset-right)); top: calc(44px + env(safe-area-inset-top)); }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="status" id="status"><b>Starting…</b></div>
+<div class="tag">Basemap Test 1</div>
+<button class="chip" id="toggle-panel">Hide controls</button>
+
+<div class="panel" id="panel">
+  <div class="row">
+    <div class="label">Basemap</div>
+    <button class="chip" data-base="physical">Esri Physical</button>
+    <button class="chip" data-base="terrain">Esri Terrain Base</button>
+    <button class="chip" data-base="bluemarble">NASA Blue Marble</button>
+    <button class="chip" data-base="relief">Our Relief</button>
+    <button class="chip" data-base="satellite">Satellite</button>
+  </div>
+  <div class="row">
+    <div class="label">View</div>
+    <button class="chip" id="globe-btn">Globe</button>
+    <button class="chip" id="fills-btn">Country fills</button>
+    <button class="chip" id="grid-btn">Lat/long lines</button>
+    <div class="slider"><span>Fill</span><input type="range" id="opacity" min="0" max="80" value="35" /><span id="opacity-val">35%</span></div>
+  </div>
+  <div class="note" id="note"></div>
+</div>
+
+<script>
+(function () {
+  var statusEl = document.getElementById('status');
+  function setStatus(html) { statusEl.innerHTML = html; }
+  window.addEventListener('error', function (e) { setStatus('<b>Error:</b> ' + (e.message || e)); });
+  window.addEventListener('unhandledrejection', function (e) { setStatus('<b>Error:</b> ' + ((e.reason && e.reason.message) || e.reason)); });
+
+  if (typeof maplibregl === 'undefined') {
+    setStatus('<b>Error:</b> MapLibre did not load (unpkg.com blocked?)');
+    return;
+  }
+
+  // Natural Earth MAPCOLOR7 gives each country 1-7 so neighbors never share a value.
+  var PALETTE7 = ['#F4B6C2', '#F9E79F', '#B7E1CD', '#FAD7A0', '#D7BDE2', '#F5CBA7', '#C8E6A0'];
+
+  var BASES = {
+    physical:  { name: 'Esri World Physical', layer: 'base-physical', maxz: 8,
+      note: 'Classic atlas look (Natural Earth physical, by the National Park Service). No labels. Stops sharpening past about zoom 8.' },
+    terrain:   { name: 'Esri World Terrain Base', layer: 'base-terrain', maxz: 13,
+      note: 'Muted gray relief plus ocean floor. Quietest background, so political colors read most clearly.' },
+    bluemarble:{ name: 'NASA Blue Marble', layer: 'base-bluemarble', maxz: 8,
+      note: 'Natural-color Earth with relief and ocean-floor shading (NASA, public domain). Darkest of the set; stops sharpening past zoom 8.' },
+    relief:    { name: 'Our Relief (drawn live)', layer: null, maxz: 15,
+      note: 'Drawn in the browser from free elevation data: our own colors by elevation plus hill shading. Works at any zoom; every color can be changed.' },
+    satellite: { name: 'Esri Satellite', layer: 'base-satellite', maxz: 19,
+      note: 'Current satellite option, for comparison.' }
+  };
+
+  var state = { base: 'physical', globe: true, fills: true, grid: true, opacity: 0.35 };
+
+  // Graticule every 15 degrees
+  function graticule() {
+    var f = [];
+    for (var lon = -180; lon <= 180; lon += 15) {
+      var c = []; for (var la = -85; la <= 85; la += 2.5) c.push([lon, la]);
+      f.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c } });
+    }
+    for (var lat = -75; lat <= 75; lat += 15) {
+      var d = []; for (var lo = -180; lo <= 180; lo += 2.5) d.push([lo, lat]);
+      f.push({ type: 'Feature', properties: { eq: lat === 0 }, geometry: { type: 'LineString', coordinates: d } });
+    }
+    return { type: 'FeatureCollection', features: f };
+  }
+
+  function raster(id, tiles, maxzoom, attribution) {
+    return { type: 'raster', tiles: tiles, tileSize: 256, maxzoom: maxzoom, attribution: attribution };
+  }
+
+  var style = {
+    version: 8,
+    projection: { type: 'globe' },
+    sky: { 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 1, 7, 0] },
+    sources: {
+      physical: raster('physical', ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Physical_Map/MapServer/tile/{z}/{y}/{x}'], 8, 'Esri, US National Park Service'),
+      terrain: raster('terrain', ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Terrain_Base/MapServer/tile/{z}/{y}/{x}'], 13, 'Esri, USGS, NOAA'),
+      bluemarble: raster('bluemarble', ['https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg'], 8, 'NASA GIBS / Blue Marble'),
+      satellite: raster('satellite', ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], 19, 'Esri, Maxar, Earthstar Geographics'),
+      demColor: { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Elevation: Mapzen Terrain Tiles (AWS Open Data)' },
+      demShade: { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 14 },
+      countries: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      grid: { type: 'geojson', data: graticule() }
+    },
+    layers: [
+      { id: 'bg', type: 'background', paint: { 'background-color': '#9cc3dc' } },
+      { id: 'base-physical', type: 'raster', source: 'physical', layout: { visibility: 'none' } },
+      { id: 'base-terrain', type: 'raster', source: 'terrain', layout: { visibility: 'none' } },
+      { id: 'base-bluemarble', type: 'raster', source: 'bluemarble', layout: { visibility: 'none' } },
+      { id: 'base-satellite', type: 'raster', source: 'satellite', layout: { visibility: 'none' } },
+      { id: 'relief-color', type: 'color-relief', source: 'demColor', layout: { visibility: 'none' },
+        paint: { 'color-relief-color': ['interpolate', ['linear'], ['elevation'],
+          -9000, '#1d3d63', -5000, '#2f5f8f', -2000, '#5d8fbd', -200, '#8db9da', -1, '#b4d3e8',
+          0, '#9fc08f', 150, '#b5cc94', 500, '#d4d7a2', 1000, '#e3d3a4', 1800, '#cfb48a',
+          2800, '#b89e86', 4000, '#ddd6cf', 5500, '#f7f5f2'] } },
+      { id: 'relief-shade', type: 'hillshade', source: 'demShade', layout: { visibility: 'none' },
+        paint: { 'hillshade-exaggeration': 0.45, 'hillshade-shadow-color': '#3e3226',
+          'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#5a4a3a', 'hillshade-illumination-direction': 315 } },
+      { id: 'grid-line', type: 'line', source: 'grid',
+        paint: { 'line-color': '#ffffff', 'line-opacity': ['case', ['==', ['get', 'eq'], true], 0.55, 0.3],
+          'line-width': ['case', ['==', ['get', 'eq'], true], 1.2, 0.6] } },
+      { id: 'country-fill', type: 'fill', source: 'countries',
+        paint: { 'fill-color': ['coalesce', ['get', '_c'], '#F4B6C2'], 'fill-opacity': 0.35 } },
+      { id: 'country-line', type: 'line', source: 'countries',
+        paint: { 'line-color': '#4a3f35', 'line-opacity': 0.7,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 1, 0.5, 5, 1.1, 8, 1.6] } }
+    ]
+  };
+
+  var map;
+  try {
+    map = new maplibregl.Map({ container: 'map', style: style, center: [-40, 30], zoom: 1.6, attributionControl: { compact: true } });
+  } catch (err) {
+    setStatus('<b>Map failed to start:</b> ' + err.message);
+    return;
+  }
+  map.on('error', function (e) {
+    var msg = (e && e.error && e.error.message) || 'unknown';
+    var src = e && e.sourceId ? ' [' + e.sourceId + ']' : '';
+    setStatus('<b>' + BASES[state.base].name + '</b> · tile/source issue' + src + ': ' + msg);
+  });
+
+  function applyBase() {
+    Object.keys(BASES).forEach(function (k) {
+      var b = BASES[k];
+      if (b.layer) map.setLayoutProperty(b.layer, 'visibility', k === state.base ? 'visible' : 'none');
+    });
+    var r = state.base === 'relief' ? 'visible' : 'none';
+    map.setLayoutProperty('relief-color', 'visibility', r);
+    map.setLayoutProperty('relief-shade', 'visibility', r);
+    map.setPaintProperty('bg', 'background-color', state.base === 'bluemarble' || state.base === 'satellite' ? '#0e2a47' : '#9cc3dc');
+    document.querySelectorAll('[data-base]').forEach(function (b) { b.classList.toggle('active', b.dataset.base === state.base); });
+    document.getElementById('note').textContent = BASES[state.base].note;
+    updateStatus();
+  }
+  function applyView() {
+    map.setProjection({ type: state.globe ? 'globe' : 'mercator' });
+    var v = state.fills ? 'visible' : 'none';
+    map.setLayoutProperty('country-fill', 'visibility', v);
+    map.setLayoutProperty('country-line', 'visibility', v);
+    map.setLayoutProperty('grid-line', 'visibility', state.grid ? 'visible' : 'none');
+    map.setPaintProperty('country-fill', 'fill-opacity', state.opacity);
+    document.getElementById('globe-btn').classList.toggle('active', state.globe);
+    document.getElementById('fills-btn').classList.toggle('active', state.fills);
+    document.getElementById('grid-btn').classList.toggle('active', state.grid);
+  }
+  var countryCount = 0;
+  function updateStatus() {
+    var b = BASES[state.base];
+    var z = map.getZoom();
+    var warn = z > b.maxz + 0.5 ? ' · <i>past this source’s sharpest zoom (' + b.maxz + ')</i>' : '';
+    setStatus('<b>' + b.name + '</b> · zoom ' + z.toFixed(1) + (countryCount ? ' · ' + countryCount + ' countries' : '') + warn);
+  }
+
+  function loadCountries() {
+    var urls = ['./data/countries.geojson',
+      'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson'];
+    function attempt(i) {
+      if (i >= urls.length) { setStatus('<b>Could not load countries</b> (basemaps still work)'); return; }
+      fetch(urls[i]).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (gj) {
+          (gj.features || []).forEach(function (f, idx) {
+            var p = f.properties || {};
+            var m = Number(p.MAPCOLOR7 || p.mapcolor7) || ((idx % 7) + 1);
+            p._c = PALETTE7[(m - 1) % 7];
+            f.properties = p;
+          });
+          countryCount = (gj.features || []).length;
+          map.getSource('countries').setData(gj);
+          updateStatus();
+        })
+        .catch(function () { attempt(i + 1); });
+    }
+    attempt(0);
+  }
+
+  map.on('load', function () {
+    applyBase();
+    applyView();
+    loadCountries();
+  });
+  map.on('zoomend', updateStatus);
+
+  map.on('click', 'country-fill', function (e) {
+    var p = e.features[0].properties;
+    new maplibregl.Popup().setLngLat(e.lngLat).setText(p.NAME_EN || p.NAME || p.ADMIN || 'Country').addTo(map);
+  });
+
+  document.querySelectorAll('[data-base]').forEach(function (btn) {
+    btn.addEventListener('click', function () { state.base = btn.dataset.base; applyBase(); });
+  });
+  document.getElementById('globe-btn').addEventListener('click', function () { state.globe = !state.globe; applyView(); });
+  document.getElementById('fills-btn').addEventListener('click', function () { state.fills = !state.fills; applyView(); });
+  document.getElementById('grid-btn').addEventListener('click', function () { state.grid = !state.grid; applyView(); });
+  var op = document.getElementById('opacity');
+  op.addEventListener('input', function () {
+    state.opacity = op.value / 100;
+    document.getElementById('opacity-val').textContent = op.value + '%';
+    map.setPaintProperty('country-fill', 'fill-opacity', state.opacity);
+  });
+  document.getElementById('toggle-panel').addEventListener('click', function () {
+    var hidden = document.body.classList.toggle('hide-panel');
+    this.textContent = hidden ? 'Show controls' : 'Hide controls';
+  });
+})();
+</script>
+</body>
+</html>
