@@ -1,5 +1,6 @@
 name: Build Per-Country Admin-1 GeoJSON
 
+# Run by hand from the Actions tab (Run workflow).
 on:
   workflow_dispatch:
 
@@ -7,90 +8,249 @@ permissions:
   contents: write
 
 jobs:
-  build-admin1:
+  build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.12"
 
-      - name: Download, strip, round, and split Admin-1 GeoJSON
+      - name: Install geometry library
+        run: pip install shapely
+
+      - name: Write build script
         run: |
-          python3 - << 'EOF'
+          mkdir -p .build
+          cat > .build/build_admin1.py <<'PYEOF'
+          """Build per-country state/province files for Zoom Atlas from Natural Earth admin-1.
+
+          Natural Earth admin-1 uses provinces/departments for some countries (Italy, Spain, France).
+          For those, provinces are merged into their real top-level regions with American English names,
+          so the shading matches the state/region labels on the map.
+
+          Output (same format the map already reads):
+            data/admin1/<ADM0_A3>.geojson   one file per country
+            data/admin1/manifest.json       {"USA": 51, "ITA": 20, ...}
+          """
           import json
           import os
+          import re
+          import sys
+          import unicodedata
           import urllib.request
-          from collections import defaultdict
 
-          URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_1_states_provinces.geojson"
-          OUT_DIR = "data/admin1"
-          os.makedirs(OUT_DIR, exist_ok=True)
+          SRC = ("https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/"
+                 "geojson/ne_10m_admin_1_states_provinces.geojson")
+          OUT = "data/admin1"
+          DECIMALS = 5  # about 1 m
 
-          print("Downloading Natural Earth 10m Admin-1 GeoJSON...")
-          with urllib.request.urlopen(URL) as resp:
-              data = json.loads(resp.read().decode("utf-8"))
+          # ---------- Regions for countries where Natural Earth uses a lower level ----------
 
-          def round_coords(obj, ndigits=5):
-              if isinstance(obj, float):
-                  return round(obj, ndigits)
-              if isinstance(obj, list):
-                  return [round_coords(item, ndigits) for item in obj]
-              return obj
+          def norm(s):
+              """Lowercase, strip accents and punctuation, so name variants match."""
+              s = unicodedata.normalize("NFKD", str(s or "")).encode("ascii", "ignore").decode()
+              return re.sub(r"[^a-z]", "", s.lower())
 
-          grouped = defaultdict(list)
-          for feat in data.get("features", []):
-              props = feat.get("properties") or {}
-              iso = (props.get("adm0_a3") or props.get("iso_a2") or "UNK").strip().upper()
-              if not iso or iso == "-99":
-                  iso = "UNK"
+          ITALY = {  # Italian region name -> American English map name
+              "abruzzo": "Abruzzo", "basilicata": "Basilicata", "calabria": "Calabria",
+              "campania": "Campania", "emiliaromagna": "Emilia-Romagna",
+              "friuliveneziagiulia": "Friuli Venezia Giulia", "lazio": "Lazio", "liguria": "Liguria",
+              "lombardia": "Lombardy", "lombardy": "Lombardy", "marche": "Marche", "molise": "Molise",
+              "piemonte": "Piedmont", "piedmont": "Piedmont", "puglia": "Apulia", "apulia": "Apulia",
+              "sardegna": "Sardinia", "sardinia": "Sardinia", "sicilia": "Sicily", "sicily": "Sicily",
+              "toscana": "Tuscany", "tuscany": "Tuscany",
+              "trentinoaltoadige": "Trentino-South Tyrol", "trentinoaltoadigesudtirol": "Trentino-South Tyrol",
+              "trentinosudtirol": "Trentino-South Tyrol", "trentinosouthtyrol": "Trentino-South Tyrol",
+              "umbria": "Umbria", "valledaosta": "Aosta Valley", "valleedaoste": "Aosta Valley",
+              "valledaostavalleedaoste": "Aosta Valley", "aostavalley": "Aosta Valley", "veneto": "Veneto",
+          }
 
-              clean_props = {
-                  "name": props.get("name") or props.get("name_en") or props.get("gn_name") or "Subdivision",
-                  "admin": props.get("admin") or "",
-                  "adm0_a3": iso,
-                  "iso_3166_2": props.get("iso_3166_2") or "",
-                  "type_en": props.get("type_en") or ""
+          SPAIN = {  # Spanish autonomous community -> American English map name
+              "andalucia": "Andalusia", "andalusia": "Andalusia", "aragon": "Aragon",
+              "cantabria": "Cantabria", "castillalamancha": "Castile-La Mancha",
+              "castillayleon": "Castile and León", "cataluna": "Catalonia", "catalunya": "Catalonia",
+              "catalonia": "Catalonia", "ceuta": "Ceuta", "melilla": "Melilla",
+              "comunidaddemadrid": "Madrid", "madrid": "Madrid",
+              "comunidadforaldenavarra": "Navarre", "navarra": "Navarre", "navarre": "Navarre",
+              "comunidadvalenciana": "Valencia", "valencia": "Valencia", "valencianacomunidad": "Valencia",
+              "extremadura": "Extremadura", "galicia": "Galicia",
+              "islasbaleares": "Balearic Islands", "illesbalears": "Balearic Islands", "balearicislands": "Balearic Islands",
+              "canarias": "Canary Islands", "islascanarias": "Canary Islands", "canaryislands": "Canary Islands",
+              "larioja": "La Rioja", "paisvasco": "Basque Country", "euskadi": "Basque Country",
+              "basquecountry": "Basque Country", "principadodeasturias": "Asturias", "asturias": "Asturias",
+              "regiondemurcia": "Murcia", "murcia": "Murcia",
+          }
+
+          # France: today's 13 metropolitan regions (2016), assigned by département code,
+          # so an out-of-date "region" field in the source can't give the old 22 regions.
+          FRANCE_DEPTS = {
+              "Auvergne-Rhône-Alpes": "01 03 07 15 26 38 42 43 63 69 73 74",
+              "Bourgogne-Franche-Comté": "21 25 39 58 70 71 89 90",
+              "Brittany": "22 29 35 56",
+              "Centre-Val de Loire": "18 28 36 37 41 45",
+              "Corsica": "2A 2B 20",
+              "Grand Est": "08 10 51 52 54 55 57 67 68 88",
+              "Hauts-de-France": "02 59 60 62 80",
+              "Île-de-France": "75 77 78 91 92 93 94 95",
+              "Normandy": "14 27 50 61 76",
+              "Nouvelle-Aquitaine": "16 17 19 23 24 33 40 47 64 79 86 87",
+              "Occitanie": "09 11 12 30 31 32 34 46 48 65 66 81 82",
+              "Pays de la Loire": "44 49 53 72 85",
+              "Provence-Alpes-Côte d'Azur": "04 05 06 13 83 84",
+              "Guadeloupe": "971", "Martinique": "972", "French Guiana": "973",
+              "Réunion": "974", "Mayotte": "976",
+          }
+          FRANCE = {code: region for region, codes in FRANCE_DEPTS.items() for code in codes.split()}
+
+          REGION_TYPE = {"ITA": "Region", "ESP": "Autonomous Community", "FRA": "Region"}
+
+
+          def france_region(props):
+              code = str(props.get("iso_3166_2") or "").split("-")[-1].upper()
+              code = re.sub(r"[^0-9AB]", "", code)
+              if code.startswith("69"):
+                  code = "69"  # Lyon metropolis is part of the Rhône département area
+              if len(code) == 1:
+                  code = "0" + code
+              return FRANCE.get(code)
+
+
+          def region_for(iso, props):
+              """Return the American English region name a province belongs to, or None."""
+              if iso == "FRA":
+                  return france_region(props)
+              table = ITALY if iso == "ITA" else SPAIN if iso == "ESP" else None
+              if table is None:
+                  return None
+              for key in ("region", "region_cod", "name_en"):
+                  hit = table.get(norm(props.get(key)))
+                  if hit:
+                      return hit
+              return None
+
+
+          # ---------- Geometry helpers ----------
+
+          def round_coords(c):
+              if isinstance(c, (int, float)):
+                  return round(c, DECIMALS)
+              return [round_coords(x) for x in c]
+
+
+          def union_geometries(geoms):
+              """Merge provinces into one region shape (removes the internal borders)."""
+              from shapely.geometry import shape, mapping
+              from shapely.ops import unary_union
+              shapes = []
+              for g in geoms:
+                  s = shape(g)
+                  if not s.is_valid:
+                      s = s.buffer(0)
+                  shapes.append(s)
+              merged = unary_union(shapes)
+              return mapping(merged)
+
+
+          # ---------- Main ----------
+
+          def slim(props):
+              return {
+                  "name": props.get("name_en") or props.get("name"),
+                  "name_local": props.get("name"),
+                  "admin": props.get("admin"),
+                  "adm0_a3": props.get("adm0_a3"),
+                  "iso_3166_2": props.get("iso_3166_2"),
+                  "type_en": props.get("type_en"),
               }
 
-              geom = feat.get("geometry")
-              if geom and "coordinates" in geom:
-                  geom = {
-                      "type": geom["type"],
-                      "coordinates": round_coords(geom["coordinates"], 5)
-                  }
 
-              grouped[iso].append({
-                  "type": "Feature",
-                  "properties": clean_props,
-                  "geometry": geom
-              })
+          def build(features):
+              by_country = {}
+              for f in features:
+                  p = f.get("properties") or {}
+                  iso = str(p.get("adm0_a3") or "").upper()
+                  if not iso or iso == "-99" or not f.get("geometry"):
+                      continue
+                  by_country.setdefault(iso, []).append(f)
 
-          manifest = {}
-          for iso, feats in sorted(grouped.items()):
-              out_path = os.path.join(OUT_DIR, f"{iso}.geojson")
-              fc = {"type": "FeatureCollection", "features": feats}
-              with open(out_path, "w", encoding="utf-8") as f:
-                  json.dump(fc, f, separators=(",", ":"), ensure_ascii=False)
-              manifest[iso] = len(feats)
+              out = {}
+              report = []
+              for iso, feats in sorted(by_country.items()):
+                  if iso in REGION_TYPE:
+                      groups, unmatched = {}, []
+                      for f in feats:
+                          r = region_for(iso, f["properties"])
+                          if r:
+                              groups.setdefault(r, []).append(f)
+                          else:
+                              unmatched.append(f)
+                      merged = []
+                      admin = feats[0]["properties"].get("admin")
+                      for region, members in sorted(groups.items()):
+                          merged.append({
+                              "type": "Feature",
+                              "properties": {"name": region, "admin": admin, "adm0_a3": iso,
+                                             "iso_3166_2": None, "type_en": REGION_TYPE[iso],
+                                             "provinces": len(members)},
+                              "geometry": union_geometries([m["geometry"] for m in members]),
+                          })
+                      for f in unmatched:  # keep anything we couldn't place, and report it
+                          merged.append({"type": "Feature", "properties": slim(f["properties"]), "geometry": f["geometry"]})
+                      report.append(f"{iso}: {len(feats)} provinces -> {len(groups)} regions"
+                                    + (f" ({len(unmatched)} unmatched: "
+                                       + ", ".join(str(u['properties'].get('name')) for u in unmatched[:8]) + ")" if unmatched else ""))
+                      result = merged
+                  else:
+                      result = [{"type": "Feature", "properties": slim(f["properties"]), "geometry": f["geometry"]} for f in feats]
+                  for f in result:
+                      f["geometry"] = {"type": f["geometry"]["type"], "coordinates": round_coords(f["geometry"]["coordinates"])}
+                  out[iso] = result
+              return out, report
 
-          with open(os.path.join(OUT_DIR, "manifest.json"), "w", encoding="utf-8") as f:
-              json.dump(manifest, f, separators=(",", ":"), sort_keys=True)
 
-          print(f"Wrote {len(manifest)} country files ({sum(manifest.values())} total subdivisions).")
-          EOF
+          def main():
+              print("Downloading Natural Earth admin-1 ...", flush=True)
+              with urllib.request.urlopen(SRC) as r:
+                  data = json.load(r)
+              out, report = build(data["features"])
+              os.makedirs(OUT, exist_ok=True)
+              manifest = {}
+              for iso, feats in out.items():
+                  with open(os.path.join(OUT, iso + ".geojson"), "w", encoding="utf-8") as fh:
+                      json.dump({"type": "FeatureCollection", "features": feats}, fh, ensure_ascii=False, separators=(",", ":"))
+                  manifest[iso] = len(feats)
+              with open(os.path.join(OUT, "manifest.json"), "w", encoding="utf-8") as fh:
+                  json.dump(manifest, fh, indent=0, sort_keys=True)
 
-      - name: Commit generated Admin-1 files
+              print("\n=== Merged into regions ===")
+              for line in report:
+                  print(line)
+              print("\n=== Audit: countries with many subdivisions (check if these are really the top level) ===")
+              for iso, n in sorted(manifest.items(), key=lambda kv: -kv[1])[:25]:
+                  if n >= 40:
+                      print(f"{iso}: {n}")
+              print(f"\nWrote {len(manifest)} country files to {OUT}/")
+
+
+          if __name__ == "__main__":
+              sys.exit(main())
+          PYEOF
+
+      - name: Build data/admin1 (merges Italy, Spain, France provinces into regions)
+        run: python .build/build_admin1.py
+
+      - name: Commit updated files
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
           git add data/admin1
-          if git diff --staged --quiet; then
+          if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "Build per-country Admin-1 GeoJSON files"
+            git commit -m "Rebuild admin-1 files (regions for Italy, Spain, France)"
             git push
           fi
