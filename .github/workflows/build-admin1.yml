@@ -28,7 +28,7 @@ jobs:
           cat > .build/build_admin1.py <<'PYEOF'
           """Build per-country state/province files for Zoom Atlas from Natural Earth admin-1.
 
-          Natural Earth admin-1 uses provinces/departments for some countries (Italy, Spain, France).
+          Natural Earth admin-1 uses provinces/departments for some countries (Italy, Spain, France, UK, Philippines, Burkina Faso).
           For those, provinces are merged into their real top-level regions with American English names,
           so the shading matches the state/region labels on the map.
 
@@ -76,7 +76,7 @@ jobs:
               "catalonia": "Catalonia", "ceuta": "Ceuta", "melilla": "Melilla",
               "comunidaddemadrid": "Madrid", "madrid": "Madrid",
               "comunidadforaldenavarra": "Navarre", "navarra": "Navarre", "navarre": "Navarre",
-              "comunidadvalenciana": "Valencia", "valencia": "Valencia", "valencianacomunidad": "Valencia",
+              "comunidadvalenciana": "Valencia", "comunitatvalenciana": "Valencia", "valencia": "Valencia", "valencianacomunidad": "Valencia",
               "extremadura": "Extremadura", "galicia": "Galicia",
               "islasbaleares": "Balearic Islands", "illesbalears": "Balearic Islands", "balearicislands": "Balearic Islands",
               "canarias": "Canary Islands", "islascanarias": "Canary Islands", "canaryislands": "Canary Islands",
@@ -106,7 +106,44 @@ jobs:
           }
           FRANCE = {code: region for region, codes in FRANCE_DEPTS.items() for code in codes.split()}
 
-          REGION_TYPE = {"ITA": "Region", "ESP": "Autonomous Community", "FRA": "Region"}
+          # Backup: match by province name when the region field is spelled unexpectedly
+          SPAIN_PROVINCES = {
+              "castellon": "Valencia", "castello": "Valencia", "castellondelaplana": "Valencia",
+              "alicante": "Valencia", "alacant": "Valencia", "valencia": "Valencia",
+              "santacruzdetenerife": "Canary Islands", "laspalmas": "Canary Islands",
+          }
+          FRANCE_OVERSEAS = {
+              "guyanefrancaise": "French Guiana", "guyane": "French Guiana", "frenchguiana": "French Guiana",
+              "martinique": "Martinique", "guadeloupe": "Guadeloupe",
+              "lareunion": "Réunion", "reunion": "Réunion", "mayotte": "Mayotte",
+          }
+          # United Kingdom: counties/council areas -> its four constituent countries
+          UK_NATIONS = {"england": "England", "scotland": "Scotland", "wales": "Wales", "northernireland": "Northern Ireland",
+                        "eng": "England", "sct": "Scotland", "wls": "Wales", "nir": "Northern Ireland"}
+
+          # Russia: 8 federal districts, assigned by ISO 3166-2 subject code
+          RUSSIA_DISTRICTS = {
+              "Central": "BEL BRY VLA VOR IVA KLU KOS KRS LIP MOS MOW ORL RYA SMO TAM TVE TUL YAR",
+              "Northwestern": "KR KO ARK NEN VLG KGD LEN SPE MUR NGR PSK",
+              "Southern": "AD KL KDA AST VGG ROS",
+              "North Caucasian": "DA IN KB KC SE CE STA",
+              "Volga": "BA ME MO TA UD CU PER KIR NIZ ORE PNZ SAM SAR ULY",
+              "Ural": "KGN SVE TYU KHM YAN CHE",
+              "Siberian": "AL TY KK ALT KYA IRK KEM NVS OMS TOM",
+              "Far Eastern": "BU SA ZAB KAM PRI KHA AMU MAG SAK YEV CHU",
+          }
+          RUSSIA = {code: d + " Federal District" for d, codes in RUSSIA_DISTRICTS.items() for code in codes.split()}
+
+          # Countries whose official top level is county-sized: try the established grouping
+          # recorded in Natural Earth's "region" field (statistical/planning/economic regions).
+          # If it doesn't pass a sanity check, the country is shown as one shape at this level.
+          FLEX_REGION_FIELD = {"PHL", "BFA", "UGA", "SVN", "LVA", "MKD", "AZE", "MLT"}
+
+          REGION_TYPE = {"ITA": "Region", "ESP": "Autonomous Community", "FRA": "Region", "GBR": "Country",
+                         "RUS": "Federal District"}
+
+          # The original, finer units of every country we change are saved here for a future county level
+          OUT2 = "data/admin2"
 
 
           def france_region(props):
@@ -122,7 +159,19 @@ jobs:
           def region_for(iso, props):
               """Return the American English region name a province belongs to, or None."""
               if iso == "FRA":
-                  return france_region(props)
+                  return france_region(props) or FRANCE_OVERSEAS.get(norm(props.get("name")))
+              if iso in FLEX_REGION_FIELD:
+                  r = str(props.get("region") or "").strip()
+                  return r if r and r != "-99" else None
+              if iso == "RUS":
+                  code = str(props.get("iso_3166_2") or "").split("-")[-1].upper()
+                  return RUSSIA.get(code)
+              if iso == "GBR":
+                  for key in ("geonunit", "gu_a3", "region"):
+                      hit = UK_NATIONS.get(norm(props.get(key)))
+                      if hit:
+                          return hit
+                  return None
               table = ITALY if iso == "ITA" else SPAIN if iso == "ESP" else None
               if table is None:
                   return None
@@ -130,6 +179,8 @@ jobs:
                   hit = table.get(norm(props.get(key)))
                   if hit:
                       return hit
+              if iso == "ESP":
+                  return SPAIN_PROVINCES.get(norm(props.get("name")))
               return None
 
 
@@ -179,8 +230,9 @@ jobs:
 
               out = {}
               report = []
+              out2 = {}
               for iso, feats in sorted(by_country.items()):
-                  if iso in REGION_TYPE:
+                  if iso in REGION_TYPE or iso in FLEX_REGION_FIELD:
                       groups, unmatched = {}, []
                       for f in feats:
                           r = region_for(iso, f["properties"])
@@ -188,19 +240,28 @@ jobs:
                               groups.setdefault(r, []).append(f)
                           else:
                               unmatched.append(f)
+                      # keep the finer units for a future county level
+                      out2[iso] = [{"type": "Feature", "properties": slim(f["properties"]), "geometry": f["geometry"]} for f in feats]
+                      if iso in FLEX_REGION_FIELD:
+                          matched = len(feats) - len(unmatched)
+                          ok = matched >= 0.9 * len(feats) and 2 <= len(groups) <= max(2, len(feats) // 3)
+                          if not ok:
+                              report.append(f"{iso}: {len(feats)} subdivisions, no usable grouping "
+                                            f"({len(groups)} groups, {matched} matched) -> shown as one country at this level")
+                              continue
                       merged = []
                       admin = feats[0]["properties"].get("admin")
                       for region, members in sorted(groups.items()):
                           merged.append({
                               "type": "Feature",
                               "properties": {"name": region, "admin": admin, "adm0_a3": iso,
-                                             "iso_3166_2": None, "type_en": REGION_TYPE[iso],
+                                             "iso_3166_2": None, "type_en": REGION_TYPE.get(iso, "Region"),
                                              "provinces": len(members)},
                               "geometry": union_geometries([m["geometry"] for m in members]),
                           })
                       for f in unmatched:  # keep anything we couldn't place, and report it
                           merged.append({"type": "Feature", "properties": slim(f["properties"]), "geometry": f["geometry"]})
-                      report.append(f"{iso}: {len(feats)} provinces -> {len(groups)} regions"
+                      report.append(f"{iso}: {len(feats)} subdivisions -> {len(groups)} regions"
                                     + (f" ({len(unmatched)} unmatched: "
                                        + ", ".join(str(u['properties'].get('name')) for u in unmatched[:8]) + ")" if unmatched else ""))
                       result = merged
@@ -209,15 +270,30 @@ jobs:
                   for f in result:
                       f["geometry"] = {"type": f["geometry"]["type"], "coordinates": round_coords(f["geometry"]["coordinates"])}
                   out[iso] = result
-              return out, report
+              for iso, feats in out2.items():
+                  for f in feats:
+                      f["geometry"] = {"type": f["geometry"]["type"], "coordinates": round_coords(f["geometry"]["coordinates"])}
+              return out, out2, report
 
 
           def main():
               print("Downloading Natural Earth admin-1 ...", flush=True)
               with urllib.request.urlopen(SRC) as r:
                   data = json.load(r)
-              out, report = build(data["features"])
+              out, out2, report = build(data["features"])
               os.makedirs(OUT, exist_ok=True)
+              for name in os.listdir(OUT):  # remove files from earlier builds for countries no longer listed
+                  iso = name.split(".")[0]
+                  if name.endswith(".geojson") and iso not in out:
+                      os.remove(os.path.join(OUT, name))
+              os.makedirs(OUT2, exist_ok=True)
+              manifest2 = {}
+              for iso, feats in out2.items():
+                  with open(os.path.join(OUT2, iso + ".geojson"), "w", encoding="utf-8") as fh:
+                      json.dump({"type": "FeatureCollection", "features": feats}, fh, ensure_ascii=False, separators=(",", ":"))
+                  manifest2[iso] = len(feats)
+              with open(os.path.join(OUT2, "manifest.json"), "w", encoding="utf-8") as fh:
+                  json.dump(manifest2, fh, indent=0, sort_keys=True)
               manifest = {}
               for iso, feats in out.items():
                   with open(os.path.join(OUT, iso + ".geojson"), "w", encoding="utf-8") as fh:
@@ -229,28 +305,27 @@ jobs:
               print("\n=== Merged into regions ===")
               for line in report:
                   print(line)
-              print("\n=== Audit: countries with many subdivisions (check if these are really the top level) ===")
-              for iso, n in sorted(manifest.items(), key=lambda kv: -kv[1])[:25]:
-                  if n >= 40:
-                      print(f"{iso}: {n}")
-              print(f"\nWrote {len(manifest)} country files to {OUT}/")
+              print("\n=== Audit: the 30 countries with the most subdivisions at this level ===")
+              for iso, n in sorted(manifest.items(), key=lambda kv: -kv[1])[:30]:
+                  print(f"{iso}: {n}")
+              print(f"\nWrote {len(manifest)} country files to {OUT}/ and {len(manifest2)} finer-level files to {OUT2}/")
 
 
           if __name__ == "__main__":
               sys.exit(main())
           PYEOF
 
-      - name: Build data/admin1 (merges Italy, Spain, France provinces into regions)
+      - name: Build data/admin1 (top-level regions; finer units saved to data/admin2)
         run: python .build/build_admin1.py
 
       - name: Commit updated files
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
-          git add data/admin1
+          git add -A data/admin1 data/admin2
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "Rebuild admin-1 files (regions for Italy, Spain, France)"
+            git commit -m "Rebuild admin-1 files (top-level regions incl. Russia federal districts; finer units in admin2)"
             git push
           fi
