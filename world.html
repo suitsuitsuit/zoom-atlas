@@ -70,7 +70,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 7</div>
+<div class="tag">World Test 8</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -687,7 +687,8 @@
     if (groups && state.opacity > 0 && !advanced) {
       var pal = PALETTES[state.palette];
       c.globalCompositeOperation = state.blend === 'multiply' ? 'multiply' : 'source-over';
-      var band = Math.max(3, Math.min(10, 2.5 + 1.3 * transform.k));
+      // narrow band that grows a little when zoomed in (atlas style: about 2-6 px)
+      var band = Math.max(2.2, Math.min(6, 1.8 + 0.7 * transform.k));
       for (var gi = 0; gi < 7; gi++) {
         var grp = groups[gi]; if (!grp.length) continue;
         c.beginPath();
@@ -696,10 +697,17 @@
         if (state.style === 'full') {
           c.globalAlpha = state.opacity; c.fill();
         } else {
-          c.globalAlpha = state.opacity * 0.35; c.fill();
+          c.globalAlpha = state.opacity * 0.62; c.fill();
           // countries of one color never touch, so clipping to the group keeps each band inside its own country
           c.save(); c.clip();
-          c.globalAlpha = Math.min(1, state.opacity + 0.3); c.lineWidth = band * 2; c.lineJoin = 'round'; c.stroke();
+          // gradient band: stacked strokes, each narrower one adds color, so it is strongest at the border and fades inward
+          c.lineJoin = 'round';
+          var steps = 5, edgeA = Math.min(1, 0.35 + state.opacity * 0.75);
+          for (var st = 0; st < steps; st++) {
+            c.globalAlpha = edgeA / steps * 1.6;
+            c.lineWidth = band * 2 * (1 - st / steps);
+            c.stroke();
+          }
           c.restore();
         }
       }
