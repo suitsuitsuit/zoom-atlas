@@ -6,6 +6,9 @@
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <link rel="icon" href="data:," />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600&family=Source+Serif+4:ital,wght@1,400;1,500&display=swap" rel="stylesheet" />
 <title>Zoom Atlas - World View Test</title>
 <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/d3-geo-projection@4.0.0/dist/d3-geo-projection.min.js"></script>
@@ -67,7 +70,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 5</div>
+<div class="tag">World Test 6</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -117,6 +120,7 @@
     <button class="chip" data-center="-90">Americas</button>
     <button class="chip" data-center="150">Pacific</button>
     <button class="chip" id="grid-btn">Lat/long</button>
+    <button class="chip" id="labels-btn">Labels</button>
   </div>
   <div class="note" id="note"></div>
 </div>
@@ -170,7 +174,7 @@
 
   var state = {
     proj: 'winkel', src: 'physical', palette: 'atlas', blend: 'multiply', style: 'full', shade: false,
-    grid: true, opacity: 0.6, sat: 0.45, con: 1.15, gamma: 1, even: 0,
+    grid: true, labels: true, opacity: 0.6, sat: 0.45, con: 1.15, gamma: 1, even: 0,
     lon: 0,   // longitude at the middle of the map (changes when spinning)
     tilt: 20  // latitude at the middle of the globe face
   };
@@ -565,6 +569,8 @@
     c.beginPath(); path({ type: 'Sphere' });
     c.strokeStyle = 'rgba(40,52,62,0.55)'; c.lineWidth = 1.2; c.stroke();
 
+    if (state.labels) drawLabels(c);
+
     if (!interacting) updateStatus(Math.round(performance.now() - t0));
   }
 
@@ -579,6 +585,288 @@
     var cr = SRC[state.src].credit;
     if (state.shade && state.src !== 'relief') cr += (cr ? ' · ' : '') + 'Shading: Mapzen Terrain Tiles';
     document.getElementById('credit').textContent = cr + (countries ? ' · Borders: Natural Earth' : '');
+  }
+
+  // ================= LABELS =================
+  // Names follow US Board on Geographic Names conventional names for American maps.
+  // Keyed by Natural Earth ADM0_A3 code; edit freely.
+  var NAME_OVERRIDES = {
+    TUR: 'Turkey',      // BGN conventional name for maps (official short form is Türkiye)
+    SWZ: 'Eswatini',    // Natural Earth spells it "eSwatini"
+    UKR: 'Ukraine'
+  };
+  var LABEL_STYLE = {
+    country: { font: '600 {s}px Inter, "Helvetica Neue", Arial, sans-serif', color: '#2b2622', halo: 'rgba(255,252,245,0.62)', caps: true, minPx: 8, maxSpacing: 1.1 },
+    countryBig: { maxSpacing: 3.2 },
+    ocean:   { font: 'italic 500 {s}px "Source Serif 4", Georgia, serif', color: '#2c5d87', halo: null, caps: true, minPx: 10, maxPx: 22, maxSpacing: 3 },
+    sea:     { font: 'italic 400 {s}px "Source Serif 4", Georgia, serif', color: '#2c5d87', halo: null, caps: false, minPx: 9, maxPx: 14, maxSpacing: 0.5 },
+    range:   { font: 'italic 500 {s}px "Source Serif 4", Georgia, serif', color: '#6b4a2e', halo: 'rgba(255,250,240,0.6)', caps: true, minPx: 8, maxPx: 15, maxSpacing: 1.6 },
+    desert:  { font: 'italic 400 {s}px "Source Serif 4", Georgia, serif', color: '#7a5a34', halo: 'rgba(255,250,240,0.6)', caps: true, minPx: 8, maxPx: 14, maxSpacing: 1.2 }
+  };
+  var labelItems = [];     // all candidate labels
+  var keptIds = null;      // label set held steady while spinning/zooming
+
+  // --- geometry helpers (work in a local, roughly-equal-distance frame around each feature) ---
+  function largestPart(geom) {
+    var polys = geom.type === 'Polygon' ? [geom.coordinates] : geom.type === 'MultiPolygon' ? geom.coordinates : [];
+    var best = null, bestA = -1;
+    polys.forEach(function (rings) {
+      var a = d3.geoArea({ type: 'Polygon', coordinates: rings });
+      if (a > 2 * Math.PI) a = 4 * Math.PI - a;
+      if (a > bestA) { bestA = a; best = rings; }
+    });
+    return best ? { ring: best[0], area: bestA } : null;
+  }
+  function pointInRing(x, y, xs, ys) {
+    var inside = false;
+    for (var i = 0, j = xs.length - 1; i < xs.length; j = i++) {
+      if (((ys[i] > y) !== (ys[j] > y)) && (x < (xs[j] - xs[i]) * (y - ys[i]) / (ys[j] - ys[i]) + xs[i])) inside = !inside;
+    }
+    return inside;
+  }
+  // Build a gentle curved centerline (as lon/lat points) through a polygon.
+  // mode 'axis': along the shape's main axis; mode 'parallel': along a line of latitude (oceans, compact countries).
+  function labelGeometry(ring, mode) {
+    var step = Math.max(1, Math.floor(ring.length / 220)), pts = [];
+    for (var i = 0; i < ring.length; i += step) pts.push(ring[i]);
+    // unwrap longitudes near the antimeridian
+    var lon0 = pts[0][0];
+    for (var k = 0; k < pts.length; k++) { var L = pts[k][0]; while (L - lon0 > 180) L -= 360; while (L - lon0 < -180) L += 360; pts[k] = [L, pts[k][1]]; }
+    var latC = d3.mean(pts, function (p) { return p[1]; }), lonC = d3.mean(pts, function (p) { return p[0]; });
+    var cl = Math.cos(latC * Math.PI / 180) || 0.01;
+    var xs = pts.map(function (p) { return (p[0] - lonC) * cl; }), ys = pts.map(function (p) { return p[1] - latC; });
+    // interior samples for the main axis
+    var x0 = d3.min(xs), x1 = d3.max(xs), y0 = d3.min(ys), y1 = d3.max(ys), G = 18, ins = [];
+    for (var gy = 0; gy < G; gy++) for (var gx = 0; gx < G; gx++) {
+      var sx = x0 + (gx + 0.5) / G * (x1 - x0), sy = y0 + (gy + 0.5) / G * (y1 - y0);
+      if (pointInRing(sx, sy, xs, ys)) ins.push([sx, sy]);
+    }
+    if (ins.length < 3) return null;
+    var mx = d3.mean(ins, function (p) { return p[0]; }), my = d3.mean(ins, function (p) { return p[1]; });
+    var sxx = 0, syy = 0, sxy = 0;
+    ins.forEach(function (p) { var dx = p[0] - mx, dy = p[1] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; });
+    var theta = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+    var lam1 = (sxx + syy) / 2 + Math.sqrt(Math.pow((sxx - syy) / 2, 2) + sxy * sxy);
+    var lam2 = (sxx + syy) / 2 - Math.sqrt(Math.pow((sxx - syy) / 2, 2) + sxy * sxy);
+    var elong = Math.sqrt(Math.max(lam1, 1e-9) / Math.max(lam2, 1e-9));
+    if (mode === 'parallel' || elong < 1.45) { theta = 0; mode = 'parallel'; }
+    var ct = Math.cos(theta), st = Math.sin(theta);
+    var us = [], vs = [];
+    for (var m = 0; m < xs.length; m++) { var dx2 = xs[m] - mx, dy2 = ys[m] - my; us.push(dx2 * ct + dy2 * st); vs.push(-dx2 * st + dy2 * ct); }
+    var umin = d3.min(us), umax = d3.max(us), N = 24, sl = [], prevMid = 0;
+    for (var s = 0; s < N; s++) {
+      var u = umin + (umax - umin) * (0.06 + 0.88 * (s + 0.5) / N), cuts = [];
+      for (var e = 0, f = us.length - 1; e < us.length; f = e++) {
+        if ((us[e] - u) * (us[f] - u) < 0) cuts.push(vs[f] + (u - us[f]) * (vs[e] - vs[f]) / (us[e] - us[f]));
+      }
+      cuts.sort(function (a, b) { return a - b; });
+      var best = null;
+      for (var q = 0; q + 1 < cuts.length; q += 2) {
+        var w = cuts[q + 1] - cuts[q], mid = (cuts[q] + cuts[q + 1]) / 2;
+        var score = w - 0.3 * Math.abs(mid - prevMid);
+        if (!best || score > best.score) best = { score: score, w: w, mid: mid };
+      }
+      if (best) { sl.push({ u: u, v: best.mid, w: best.w }); prevMid = best.mid; }
+    }
+    if (sl.length < 3) return null;
+    // keep the longest run of slices that is reasonably wide
+    var wMed = d3.median(sl, function (d) { return d.w; });
+    sl = sl.filter(function (d) { return d.w > wMed * 0.35; });
+    if (sl.length < 3) return null;
+    var ua = sl[0].u, ub = sl[sl.length - 1].u, len = ub - ua;
+    // least-squares quadratic v = a u^2 + b u + c (straight along a parallel)
+    var a = 0, b = 0, c = 0;
+    if (mode === 'parallel') { c = d3.mean(sl, function (d) { return d.v; }); }
+    else {
+      var S0 = 0, S1 = 0, S2 = 0, S3 = 0, S4 = 0, T0 = 0, T1 = 0, T2 = 0;
+      sl.forEach(function (d) { var uu = d.u, ww = d.w; S0 += ww; S1 += ww * uu; S2 += ww * uu * uu; S3 += ww * uu * uu * uu; S4 += ww * uu * uu * uu * uu; T0 += ww * d.v; T1 += ww * d.v * uu; T2 += ww * d.v * uu * uu; });
+      var M = [[S4, S3, S2, T2], [S3, S2, S1, T1], [S2, S1, S0, T0]];
+      for (var r = 0; r < 3; r++) { var piv = M[r][r] || 1e-9; for (var cc = r; cc < 4; cc++) M[r][cc] /= piv; for (var r2 = 0; r2 < 3; r2++) if (r2 !== r) { var fct = M[r2][r]; for (var c2 = r; c2 < 4; c2++) M[r2][c2] -= fct * M[r][c2]; } }
+      a = M[0][3]; b = M[1][3]; c = M[2][3];
+      var maxA = 0.5 / Math.max(len, 1e-6); // gentle arcs only
+      if (a > maxA) a = maxA; if (a < -maxA) a = -maxA;
+    }
+    var path = [];
+    for (var t = 0; t <= 20; t++) {
+      var uu2 = ua + len * t / 20, vv = a * uu2 * uu2 + b * uu2 + c;
+      var X = mx + uu2 * ct - vv * st, Y = my + uu2 * st + vv * ct;
+      path.push([lonC + X / cl, latC + Y]);
+    }
+    return { path: path, width: d3.median(sl, function (d) { return d.w; }), length: len };
+  }
+
+  function buildCountryLabels(gj) {
+    labelItems = labelItems.filter(function (it) { return it.kind !== 'country'; });
+    gj.features.forEach(function (f) {
+      var p = f.properties || {}, part = f.geometry && largestPart(f.geometry);
+      if (!part) return;
+      var g = labelGeometry(part.ring, 'axis');
+      if (!g) return;
+      var code = p.ADM0_A3 || p.adm0_a3 || p.ISO_A3;
+      var full = NAME_OVERRIDES[code] || p.NAME_EN || p.NAME || p.ADMIN;
+      var short = NAME_OVERRIDES[code] || p.NAME || full;
+      var abbr = p.ABBREV || short;
+      var big = part.area > 0.012; // roughly larger than India
+      labelItems.push({ id: 'c:' + code + ':' + full, kind: 'country', big: big, names: [full, short, abbr], path: g.path, widthDeg: g.width,
+        minZ: Number(p.MIN_LABEL || p.min_label) || (Number(p.LABELRANK) || 5) - 1, prio: (Number(p.LABELRANK) || 5) * 10 - Math.min(9, part.area * 400) });
+    });
+    keptIds = null; requestDraw(true);
+  }
+
+  function loadPhysicalLabels() {
+    var base = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/';
+    function get(local, remote) {
+      return fetch(local).then(function (r) { if (!r.ok) throw 0; return r.json(); })
+        .catch(function () { return fetch(base + remote).then(function (r) { if (!r.ok) throw 0; return r.json(); }); });
+    }
+    get('./data/marine.geojson', 'ne_50m_geography_marine_polys.geojson').then(function (gj) {
+      gj.features.forEach(function (f) {
+        var p = f.properties || {}, cls = String(p.featurecla || p.FEATURECLA || '').toLowerCase(), name = p.name || p.NAME;
+        if (!name || !f.geometry) return;
+        var isOcean = cls === 'ocean';
+        if (!isOcean && ['sea', 'gulf', 'bay', 'strait', 'channel', 'sound'].indexOf(cls) < 0) return;
+        var part = largestPart(f.geometry); if (!part) return;
+        var g = labelGeometry(part.ring, isOcean ? 'parallel' : 'axis'); if (!g) return;
+        var sr = Number(p.scalerank || p.SCALERANK); if (!(sr >= 0)) sr = isOcean ? 0 : 3;
+        labelItems.push({ id: 'm:' + name, kind: isOcean ? 'ocean' : 'sea', names: [name], path: g.path, widthDeg: g.width,
+          minZ: isOcean ? -1 : sr - 0.5, prio: isOcean ? sr : 100 + sr * 10 });
+      });
+      keptIds = null; requestDraw(true);
+    }).catch(function () {});
+    get('./data/regions.geojson', 'ne_50m_geography_regions_polys.geojson').then(function (gj) {
+      gj.features.forEach(function (f) {
+        var p = f.properties || {}, cls = String(p.featurecla || p.FEATURECLA || '').toLowerCase(), name = p.name || p.NAME;
+        if (!name || !f.geometry) return;
+        var kind = cls.indexOf('range') === 0 ? 'range' : cls === 'desert' ? 'desert' : null;
+        if (!kind) return;
+        var part = largestPart(f.geometry); if (!part) return;
+        var g = labelGeometry(part.ring, 'axis'); if (!g) return;
+        var sr = Number(p.scalerank || p.SCALERANK); if (!(sr >= 0)) sr = 3;
+        labelItems.push({ id: 'r:' + name, kind: kind, names: [name], path: g.path, widthDeg: g.width,
+          minZ: sr - 0.5, prio: 200 + sr * 10 });
+      });
+      keptIds = null; requestDraw(true);
+    }).catch(function () {});
+  }
+
+  // --- drawing ---
+  var advCache = {};
+  function advances(fontTpl, text) {
+    var key = fontTpl + '|' + text;
+    if (advCache[key]) return advCache[key];
+    var m = document.createElement('canvas').getContext('2d');
+    m.font = fontTpl.replace('{s}', 100);
+    var arr = []; for (var i = 0; i < text.length; i++) arr.push(m.measureText(text[i]).width / 100);
+    advCache[key] = arr; return arr;
+  }
+  function styleFor(it) {
+    var s = LABEL_STYLE[it.kind === 'country' ? 'country' : it.kind];
+    if (it.kind === 'country') {
+      return { font: s.font, color: s.color, halo: s.halo, caps: true, minPx: s.minPx,
+        maxPx: it.big ? 30 : 17, maxSpacing: it.big ? LABEL_STYLE.countryBig.maxSpacing : s.maxSpacing };
+    }
+    return s;
+  }
+  var fontsReady = false;
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fontsReady = true; advCache = {}; requestDraw(true); });
+
+  // Lay out one label: returns glyph placements or null if it doesn't fit/isn't visible
+  function layoutLabel(it, zEq, viewCenter) {
+    var st = styleFor(it);
+    // project the path
+    var pts = [], visibleAny = false;
+    for (var i = 0; i < it.path.length; i++) {
+      var ll = it.path[i];
+      if (state.proj === 'ortho' && d3.geoDistance(ll, viewCenter) > Math.PI / 2 - 0.08) return null;
+      var p = projection(ll); if (!p || !isFinite(p[0])) return null;
+      pts.push(p);
+      if (p[0] > -50 && p[0] < W + 50 && p[1] > -50 && p[1] < H + 50) visibleAny = true;
+    }
+    if (!visibleAny) return null;
+    var cum = [0];
+    for (var j = 1; j < pts.length; j++) cum.push(cum[j - 1] + Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]));
+    var segMed = cum[cum.length - 1] / (pts.length - 1);
+    for (var j2 = 1; j2 < pts.length; j2++) if (cum[j2] - cum[j2 - 1] > segMed * 4 + 2) return null; // crosses the map's edge
+    // read left-to-right (vertical names read bottom-to-top)
+    var dx = pts[pts.length - 1][0] - pts[0][0], dy = pts[pts.length - 1][1] - pts[0][1];
+    var ang = Math.atan2(dy, dx);
+    // allowed directions: from straight up (-90 deg) through level to gently downhill (+60 deg)
+    if (ang > Math.PI / 3 || ang < -Math.PI / 2 - 0.01) {
+      pts.reverse(); var tot = cum[cum.length - 1]; cum = cum.map(function (v) { return tot - v; }).reverse();
+    }
+    var Lp = cum[cum.length - 1];
+    // thickness of the shape in pixels (from its width in degrees)
+    var mid = it.path[Math.floor(it.path.length / 2)];
+    var pa = projection(mid), pb = projection([mid[0], mid[1] + 1]);
+    var pxPerDeg = (pa && pb) ? Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) : 1;
+    var thickPx = it.widthDeg * pxPerDeg;
+    for (var n = 0; n < it.names.length; n++) {
+      var text = st.caps ? it.names[n].toUpperCase() : it.names[n];
+      var adv = advances(st.font, text), sumAdv = d3.sum(adv);
+      var maxPx = st.maxPx || 30;
+      // long, thin shapes (Chile, the Andes) may carry letters as tall as the shape is wide, like globes do
+      var elong = Lp / Math.max(1, thickPx);
+      var baseF = it.kind === 'country' ? 0.42 : 0.5;
+      var thickFactor = Math.max(baseF, Math.min(1.0, baseF + (elong - 2) * 0.2)); // smooth, so labels don't flicker while spinning
+      var f = Math.min(maxPx, thickPx * thickFactor, (Lp * 0.85) / (sumAdv + 0.08 * (text.length - 1)));
+      if (f < st.minPx) continue;
+      var target = Lp * (it.kind === 'ocean' ? 0.8 : 0.72);
+      var spacing = text.length > 1 ? (target / f - sumAdv) / (text.length - 1) : 0;
+      spacing = Math.max(0.06, Math.min(st.maxSpacing, spacing));
+      var total = f * (sumAdv + spacing * (text.length - 1));
+      if (total > Lp * 0.98) continue;
+      var start = (Lp - total) / 2, glyphs = [], pos = start;
+      for (var g = 0; g < text.length; g++) {
+        var w = adv[g] * f, at = pos + w / 2;
+        var k = 1; while (k < cum.length - 1 && cum[k] < at) k++;
+        var t = (at - cum[k - 1]) / Math.max(1e-6, cum[k] - cum[k - 1]);
+        var x = pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * t, y = pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * t;
+        var a = Math.atan2(pts[k][1] - pts[k - 1][1], pts[k][0] - pts[k - 1][0]);
+        glyphs.push({ ch: text[g], x: x, y: y, a: a, r: f * 0.62 });
+        pos += w + spacing * f;
+      }
+      return { it: it, st: st, f: f, glyphs: glyphs };
+    }
+    return null;
+  }
+
+  function drawLabels(c) {
+    if (!labelItems.length) return;
+    var zEq = Math.log2(2 * Math.PI * projection.scale() / 256) + 1.6; // web-map-equivalent zoom
+    var viewCenter = [state.lon, state.proj === 'ortho' ? state.tilt : 0];
+    var cands = labelItems.filter(function (it) { return it.minZ <= zEq; });
+    if (interacting && keptIds) cands = cands.filter(function (it) { return keptIds[it.id]; });
+    cands.sort(function (a, b) { return a.prio - b.prio; });
+    var placed = [], grid = {}, CELL = 40, kept = {};
+    function hits(gl) {
+      var cx = Math.floor(gl.x / CELL), cy = Math.floor(gl.y / CELL);
+      for (var ix = cx - 1; ix <= cx + 1; ix++) for (var iy = cy - 1; iy <= cy + 1; iy++) {
+        var cell = grid[ix + ',' + iy]; if (!cell) continue;
+        for (var q = 0; q < cell.length; q++) { var o = cell[q]; if (Math.hypot(o.x - gl.x, o.y - gl.y) < o.r + gl.r) return true; }
+      }
+      return false;
+    }
+    cands.forEach(function (it) {
+      var L = layoutLabel(it, zEq, viewCenter); if (!L) return;
+      for (var g = 0; g < L.glyphs.length; g++) if (hits(L.glyphs[g])) return;
+      L.glyphs.forEach(function (gl) { var key = Math.floor(gl.x / CELL) + ',' + Math.floor(gl.y / CELL); (grid[key] = grid[key] || []).push(gl); });
+      placed.push(L); kept[it.id] = true;
+    });
+    if (!interacting) keptIds = kept;
+    c.save();
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+    // halos first, then letters, so halos never cover neighboring text
+    [true, false].forEach(function (halo) {
+      placed.forEach(function (L) {
+        c.font = L.st.font.replace('{s}', L.f.toFixed(1));
+        L.glyphs.forEach(function (gl) {
+          c.setTransform(DPR, 0, 0, DPR, 0, 0); c.translate(gl.x, gl.y); c.rotate(gl.a);
+          if (halo) { if (!L.st.halo) return; c.strokeStyle = L.st.halo; c.lineWidth = Math.max(1.6, Math.min(3.2, L.f * 0.12)); c.strokeText(gl.ch, 0, 0); }
+          else { c.fillStyle = L.st.color; c.fillText(gl.ch, 0, 0); }
+        });
+      });
+    });
+    c.restore();
   }
 
   // ---------------- countries ----------------
@@ -606,6 +894,7 @@
             groups[p._m].push(f);
           });
           countries = gj;
+          buildCountryLabels(gj);
           requestDraw(true);
         })
         .catch(function () { attempt(i + 1); });
@@ -724,6 +1013,7 @@
     mark('data-blend', state.blend); mark('data-style', state.style);
     document.querySelectorAll('[data-center]').forEach(function (b) { b.classList.remove('active'); });
     document.getElementById('grid-btn').classList.toggle('active', state.grid);
+    document.getElementById('labels-btn').classList.toggle('active', state.labels);
     document.getElementById('shade-btn').classList.toggle('active', state.shade);
     document.getElementById('note').textContent = PROJ[state.proj].note +
       (state.proj === 'ortho' ? '' : ' Drag sideways to spin; flick to let it coast.');
@@ -737,6 +1027,7 @@
   on('[data-style]', function (b) { state.style = b.dataset.style; syncButtons(); requestDraw(true); });
   on('#shade-btn', function () { state.shade = !state.shade; syncButtons(); useSources(); });
   on('#grid-btn', function () { state.grid = !state.grid; syncButtons(); requestDraw(true); });
+  on('#labels-btn', function () { state.labels = !state.labels; syncButtons(); requestDraw(true); });
   on('[data-center]', function (b) {
     stopMomentum(); state.lon = Number(b.dataset.center);
     if (state.proj === 'ortho') { state.tilt = 20; lut = null; buildProjection(); }
@@ -782,6 +1073,7 @@
   buildProjection();
   requestDraw(true);
   loadCountries();
+  loadPhysicalLabels();
   useSources();
 })();
 </script>
