@@ -28,7 +28,7 @@
     left: calc(10px + env(safe-area-inset-left));
     right: calc(10px + env(safe-area-inset-right));
     bottom: calc(10px + env(safe-area-inset-bottom));
-    max-width: 560px; margin: 0 auto;
+    max-width: 640px; margin: 0 auto; max-height: 46vh; overflow-y: auto;
     background: var(--panel);
     -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
     border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow);
@@ -42,8 +42,11 @@
     background: #fff; color: var(--ink); font-size: 13px; font-weight: 500; cursor: pointer;
   }
   button.chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .slider { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 180px; font-size: 12px; }
-  .slider input { flex: 1; accent-color: var(--accent); }
+  .slider { display: flex; align-items: center; gap: 8px; flex: 1 1 250px; font-size: 12px; }
+  .slider span:first-child { flex: 0 0 104px; }
+  .slider input { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); }
+  .slider .val { flex: 0 0 38px; text-align: right; }
+  .sep { width: 1px; height: 24px; background: var(--line); margin: 0 2px; }
   .note { font-size: 11.5px; color: var(--muted); line-height: 1.35; margin-top: 6px; }
   .status {
     position: fixed; z-index: 10;
@@ -64,7 +67,7 @@
 <div id="map"></div>
 
 <div class="status" id="status"><b>Starting…</b></div>
-<div class="tag">Basemap Test 1</div>
+<div class="tag">Basemap Test 2</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 
 <div class="panel" id="panel">
@@ -81,9 +84,25 @@
     <button class="chip" id="globe-btn">Globe</button>
     <button class="chip" id="fills-btn">Country fills</button>
     <button class="chip" id="grid-btn">Lat/long lines</button>
-    <div class="slider"><span>Fill</span><input type="range" id="opacity" min="0" max="80" value="35" /><span id="opacity-val">35%</span></div>
+  </div>
+  <div class="row">
+    <div class="label">Country colors</div>
+    <button class="chip" data-pal="pastel">Pastel</button>
+    <button class="chip" data-pal="atlas">Atlas</button>
+    <button class="chip" data-pal="vibrant">Vibrant</button>
+    <span class="sep"></span>
+    <button class="chip" data-style="full">Full fill</button>
+    <button class="chip" data-style="band">Border band</button>
+    <span class="sep"></span>
+    <button class="chip" id="shade-btn">Shading on top</button>
+  </div>
+  <div class="row">
+    <div class="slider"><span>Country color</span><input type="range" id="opacity" min="0" max="100" value="55" /><span class="val" id="opacity-val">55%</span></div>
+    <div class="slider"><span>Basemap color</span><input type="range" id="sat" min="0" max="100" value="45" /><span class="val" id="sat-val">45%</span></div>
+    <div class="slider"><span>Basemap contrast</span><input type="range" id="con" min="-30" max="60" value="15" /><span class="val" id="con-val">+15</span></div>
   </div>
   <div class="note" id="note"></div>
+  <div class="note">This map engine can&rsquo;t multiply-blend colors (the world view page can). Here, try Shading on top or Border band. Basemap color and contrast sliders apply to the image basemaps, not Our Relief.</div>
 </div>
 
 <script>
@@ -99,7 +118,24 @@
   }
 
   // Natural Earth MAPCOLOR7 gives each country 1-7 so neighbors never share a value.
-  var PALETTE7 = ['#F4B6C2', '#F9E79F', '#B7E1CD', '#FAD7A0', '#D7BDE2', '#F5CBA7', '#C8E6A0'];
+  var PALETTES = {
+    pastel:  ['#F4B6C2', '#F9E79F', '#B7E1CD', '#FAD7A0', '#D7BDE2', '#F5CBA7', '#C8E6A0'],
+    atlas:   ['#D4795A', '#E0B04A', '#93B776', '#A77BA8', '#D98C9F', '#B9B35A', '#6FA8A0'],
+    vibrant: ['#E4572E', '#F3B61F', '#3FAE49', '#8E44AD', '#E0457B', '#FF8C42', '#17A398']
+  };
+  function colorExpr() {
+    var p = PALETTES[state.palette], e = ['match', ['get', '_m']];
+    for (var i = 0; i < 7; i++) e.push(i, p[i]);
+    e.push('#cccccc');
+    return e;
+  }
+  var IMAGE_LAYERS = ['base-physical', 'base-terrain', 'base-bluemarble', 'base-satellite'];
+  var BAND_W = ['interpolate', ['linear'], ['zoom'], 1, 3, 4, 5, 8, 8, 12, 10];
+  var BAND_OFF = ['interpolate', ['linear'], ['zoom'], 1, 1.5, 4, 2.5, 8, 4, 12, 5];
+  var SHADE_UNDER = { 'hillshade-exaggeration': 0.45, 'hillshade-shadow-color': '#3e3226',
+    'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#5a4a3a' };
+  var SHADE_OVER = { 'hillshade-exaggeration': 0.55, 'hillshade-shadow-color': 'rgba(30,22,14,0.6)',
+    'hillshade-highlight-color': 'rgba(255,255,255,0.35)', 'hillshade-accent-color': 'rgba(30,22,14,0.25)' };
 
   var BASES = {
     physical:  { name: 'Esri World Physical', layer: 'base-physical', maxz: 8,
@@ -114,7 +150,8 @@
       note: 'Current satellite option, for comparison.' }
   };
 
-  var state = { base: 'physical', globe: true, fills: true, grid: true, opacity: 0.35 };
+  var state = { base: 'physical', globe: true, fills: true, grid: true, opacity: 0.55,
+    palette: 'atlas', style: 'full', shade: false, sat: 0.45, con: 0.15 };
 
   // Graticule every 15 degrees
   function graticule() {
@@ -166,7 +203,10 @@
         paint: { 'line-color': '#ffffff', 'line-opacity': ['case', ['==', ['get', 'eq'], true], 0.55, 0.3],
           'line-width': ['case', ['==', ['get', 'eq'], true], 1.2, 0.6] } },
       { id: 'country-fill', type: 'fill', source: 'countries',
-        paint: { 'fill-color': ['coalesce', ['get', '_c'], '#F4B6C2'], 'fill-opacity': 0.35 } },
+        paint: { 'fill-color': '#cccccc', 'fill-opacity': 0.55 } },
+      // border band: a thick line pushed inward (positive offset insets polygon outlines)
+      { id: 'country-band', type: 'line', source: 'countries', layout: { visibility: 'none', 'line-join': 'round' },
+        paint: { 'line-color': '#cccccc', 'line-width': BAND_W, 'line-offset': BAND_OFF, 'line-opacity': 0.85 } },
       { id: 'country-line', type: 'line', source: 'countries',
         paint: { 'line-color': '#4a3f35', 'line-opacity': 0.7,
           'line-width': ['interpolate', ['linear'], ['zoom'], 1, 0.5, 5, 1.1, 8, 1.6] } }
@@ -193,7 +233,7 @@
     });
     var r = state.base === 'relief' ? 'visible' : 'none';
     map.setLayoutProperty('relief-color', 'visibility', r);
-    map.setLayoutProperty('relief-shade', 'visibility', r);
+    applyShading();
     map.setPaintProperty('bg', 'background-color', state.base === 'bluemarble' || state.base === 'satellite' ? '#0e2a47' : '#9cc3dc');
     document.querySelectorAll('[data-base]').forEach(function (b) { b.classList.toggle('active', b.dataset.base === state.base); });
     document.getElementById('note').textContent = BASES[state.base].note;
@@ -205,10 +245,33 @@
     map.setLayoutProperty('country-fill', 'visibility', v);
     map.setLayoutProperty('country-line', 'visibility', v);
     map.setLayoutProperty('grid-line', 'visibility', state.grid ? 'visible' : 'none');
-    map.setPaintProperty('country-fill', 'fill-opacity', state.opacity);
+    applyColors();
     document.getElementById('globe-btn').classList.toggle('active', state.globe);
     document.getElementById('fills-btn').classList.toggle('active', state.fills);
     document.getElementById('grid-btn').classList.toggle('active', state.grid);
+  }
+  function applyColors() {
+    var band = state.style === 'band';
+    map.setPaintProperty('country-fill', 'fill-color', colorExpr());
+    map.setPaintProperty('country-band', 'line-color', colorExpr());
+    map.setPaintProperty('country-fill', 'fill-opacity', band ? state.opacity * 0.35 : state.opacity);
+    map.setPaintProperty('country-band', 'line-opacity', Math.min(1, state.opacity + 0.3));
+    map.setLayoutProperty('country-band', 'visibility', state.fills && band ? 'visible' : 'none');
+    IMAGE_LAYERS.forEach(function (id) {
+      map.setPaintProperty(id, 'raster-saturation', state.sat - 1);
+      map.setPaintProperty(id, 'raster-contrast', state.con);
+    });
+    function mark(attr, val) { document.querySelectorAll('[' + attr + ']').forEach(function (b) { b.classList.toggle('active', b.getAttribute(attr) === val); }); }
+    mark('data-pal', state.palette); mark('data-style', state.style);
+    document.getElementById('shade-btn').classList.toggle('active', state.shade);
+  }
+  // Hill shading either sits under the countries (Our Relief) or on top of them (any basemap)
+  function applyShading() {
+    var P = state.shade ? SHADE_OVER : SHADE_UNDER;
+    Object.keys(P).forEach(function (k) { map.setPaintProperty('relief-shade', k, P[k]); });
+    map.moveLayer('relief-shade', state.shade ? 'country-line' : 'grid-line');
+    map.setLayoutProperty('relief-shade', 'visibility', (state.shade || state.base === 'relief') ? 'visible' : 'none');
+    document.getElementById('shade-btn').classList.toggle('active', state.shade);
   }
   var countryCount = 0;
   function updateStatus() {
@@ -228,7 +291,7 @@
           (gj.features || []).forEach(function (f, idx) {
             var p = f.properties || {};
             var m = Number(p.MAPCOLOR7 || p.mapcolor7) || ((idx % 7) + 1);
-            p._c = PALETTE7[(m - 1) % 7];
+            p._m = ((m - 1) % 7 + 7) % 7;
             f.properties = p;
           });
           countryCount = (gj.features || []).length;
@@ -258,12 +321,20 @@
   document.getElementById('globe-btn').addEventListener('click', function () { state.globe = !state.globe; applyView(); });
   document.getElementById('fills-btn').addEventListener('click', function () { state.fills = !state.fills; applyView(); });
   document.getElementById('grid-btn').addEventListener('click', function () { state.grid = !state.grid; applyView(); });
-  var op = document.getElementById('opacity');
-  op.addEventListener('input', function () {
-    state.opacity = op.value / 100;
-    document.getElementById('opacity-val').textContent = op.value + '%';
-    map.setPaintProperty('country-fill', 'fill-opacity', state.opacity);
+  document.querySelectorAll('[data-pal]').forEach(function (b) {
+    b.addEventListener('click', function () { state.palette = b.dataset.pal; applyColors(); });
   });
+  document.querySelectorAll('[data-style]').forEach(function (b) {
+    b.addEventListener('click', function () { state.style = b.dataset.style; applyColors(); });
+  });
+  document.getElementById('shade-btn').addEventListener('click', function () { state.shade = !state.shade; applyShading(); });
+  function slider(id, valId, fmt, apply) {
+    var el = document.getElementById(id), vl = document.getElementById(valId);
+    el.addEventListener('input', function () { var v = Number(el.value); apply(v); vl.textContent = fmt(v); applyColors(); });
+  }
+  slider('opacity', 'opacity-val', function (v) { return v + '%'; }, function (v) { state.opacity = v / 100; });
+  slider('sat', 'sat-val', function (v) { return v + '%'; }, function (v) { state.sat = v / 100; });
+  slider('con', 'con-val', function (v) { return (v > 0 ? '+' : '') + v; }, function (v) { state.con = v / 100; });
   document.getElementById('toggle-panel').addEventListener('click', function () {
     var hidden = document.body.classList.toggle('hide-panel');
     this.textContent = hidden ? 'Show controls' : 'Hide controls';

@@ -22,14 +22,14 @@
   html, body { margin: 0; height: 100%; overflow: hidden;
     background: radial-gradient(ellipse at 50% 40%, #fbf8f1 0%, #ece5d6 100%);
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; color: var(--ink); }
-  canvas { position: fixed; left: 0; top: 0; }
-  #vec { touch-action: none; cursor: grab; }
+  #cv { position: fixed; left: 0; top: 0; touch-action: none; cursor: grab; }
+  #cv:active { cursor: grabbing; }
   .panel {
     position: fixed; z-index: 10;
     left: calc(10px + env(safe-area-inset-left));
     right: calc(10px + env(safe-area-inset-right));
     bottom: calc(10px + env(safe-area-inset-bottom));
-    max-width: 620px; margin: 0 auto;
+    max-width: 640px; margin: 0 auto; max-height: 46vh; overflow-y: auto;
     background: var(--panel); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
     border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow);
     padding: 10px 12px 12px;
@@ -37,18 +37,21 @@
   .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .row + .row { margin-top: 8px; }
   .label { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); width: 100%; }
+  .sep { width: 1px; height: 24px; background: var(--line); margin: 0 2px; }
   button.chip {
     min-height: 34px; padding: 5px 10px; border-radius: 10px; border: 1px solid var(--line);
     background: #fff; color: var(--ink); font-size: 13px; font-weight: 500; cursor: pointer;
   }
   button.chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .slider { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 170px; font-size: 12px; }
-  .slider input { flex: 1; accent-color: var(--accent); }
+  .slider { display: flex; align-items: center; gap: 8px; flex: 1 1 250px; font-size: 12px; }
+  .slider span:first-child { flex: 0 0 104px; }
+  .slider input { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); }
+  .slider .val { flex: 0 0 38px; text-align: right; }
   .note { font-size: 11.5px; color: var(--muted); line-height: 1.35; margin-top: 6px; }
   .status {
     position: fixed; z-index: 10;
     top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left));
-    max-width: min(74vw, 560px);
+    max-width: min(72vw, 560px);
     background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
     padding: 7px 10px; font-size: 12px; line-height: 1.3;
   }
@@ -62,10 +65,9 @@
 </style>
 </head>
 <body>
-<canvas id="ras"></canvas>
-<canvas id="vec"></canvas>
+<canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 3</div>
+<div class="tag">World Test 4</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -89,12 +91,30 @@
     <button class="chip" data-src="none">None</button>
   </div>
   <div class="row">
+    <div class="label">Country colors</div>
+    <button class="chip" data-pal="pastel">Pastel</button>
+    <button class="chip" data-pal="atlas">Atlas</button>
+    <button class="chip" data-pal="vibrant">Vibrant</button>
+    <span class="sep"></span>
+    <button class="chip" data-blend="normal">See-through</button>
+    <button class="chip" data-blend="multiply">Multiply</button>
+    <span class="sep"></span>
+    <button class="chip" data-style="full">Full fill</button>
+    <button class="chip" data-style="band">Border band</button>
+    <span class="sep"></span>
+    <button class="chip" id="shade-btn">Shading on top</button>
+  </div>
+  <div class="row">
+    <div class="slider"><span>Country color</span><input type="range" id="opacity" min="0" max="100" value="60" /><span class="val" id="opacity-val">60%</span></div>
+    <div class="slider"><span>Basemap color</span><input type="range" id="sat" min="0" max="100" value="45" /><span class="val" id="sat-val">45%</span></div>
+    <div class="slider"><span>Basemap contrast</span><input type="range" id="con" min="-30" max="60" value="15" /><span class="val" id="con-val">+15</span></div>
+  </div>
+  <div class="row">
     <div class="label">Center &amp; layers</div>
     <button class="chip" data-center="0">Atlantic</button>
     <button class="chip" data-center="-90">Americas</button>
     <button class="chip" data-center="150">Pacific</button>
     <button class="chip" id="grid-btn">Lat/long</button>
-    <div class="slider"><span>Fill</span><input type="range" id="opacity" min="0" max="90" value="35" /><span id="opacity-val">35%</span></div>
   </div>
   <div class="note" id="note"></div>
 </div>
@@ -111,11 +131,15 @@
     return;
   }
 
-  // ---------- config ----------
-  var PALETTE7 = ['#F4B6C2', '#F9E79F', '#B7E1CD', '#FAD7A0', '#D7BDE2', '#F5CBA7', '#C8E6A0'];
+  // ---------------- config ----------------
+  var PALETTES = {
+    pastel:  ['#F4B6C2', '#F9E79F', '#B7E1CD', '#FAD7A0', '#D7BDE2', '#F5CBA7', '#C8E6A0'],
+    atlas:   ['#D4795A', '#E0B04A', '#93B776', '#A77BA8', '#D98C9F', '#B9B35A', '#6FA8A0'],
+    vibrant: ['#E4572E', '#F3B61F', '#3FAE49', '#8E44AD', '#E0457B', '#FF8C42', '#17A398']
+  };
   var PROJ = {
     winkel:      { name: 'Winkel Tripel', make: function () { return d3.geoWinkel3(); },
-      note: 'Winkel Tripel: the compromise projection used for many printed world maps. Balanced shapes and sizes.' },
+      note: 'Winkel Tripel: National Geographic’s world-map standard since 1998. Balanced shapes and sizes.' },
     robinson:    { name: 'Robinson', make: function () { return d3.geoRobinson(); },
       note: 'Robinson: classic classroom wall-map look, rounded sides, flat poles.' },
     equalearth:  { name: 'Equal Earth', make: function () { return d3.geoEqualEarth(); },
@@ -127,7 +151,7 @@
     mercator:    { name: 'Web Mercator', make: function () { return d3.geoMercator(); },
       note: 'Web Mercator: the projection behind Google Maps and nearly every online map (Mercator, 1569). True local shapes, but land near the poles is hugely enlarged: Greenland looks Africa-sized, though Africa is about 14x larger.' },
     ortho:       { name: 'Globe face', make: function () { return d3.geoOrthographic().clipAngle(90); },
-      note: 'Globe face (orthographic): one hemisphere, as a physical globe looks from across the room.' }
+      note: 'Globe face: one hemisphere, as a physical globe looks from across the room. Drag in any direction to turn it.' }
   };
   var SRC = {
     physical:   { name: 'Esri Physical', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Physical_Map/MapServer/tile/{z}/{y}/{x}',
@@ -136,141 +160,88 @@
       credit: 'Relief: Esri, USGS, NOAA' },
     bluemarble: { name: 'NASA Blue Marble', url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg',
       credit: 'Relief: NASA GIBS / Blue Marble' },
-    relief:     { name: 'Our Relief', url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', dem: true,
-      credit: 'Elevation: Mapzen Terrain Tiles (AWS Open Data)' },
-    none:       { name: 'None', url: null, credit: '' }
+    relief:     { name: 'Our Relief', dem: true, credit: 'Elevation: Mapzen Terrain Tiles (AWS Open Data)' },
+    none:       { name: 'None', credit: '' }
   };
-  var MOSAIC_Z = 3, TILE = 256, S = TILE * (1 << MOSAIC_Z); // 2048 px square web-mercator mosaic
+  var DEM_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+  var MOSAIC_Z = 3, TILE = 256, S = TILE * (1 << MOSAIC_Z); // 2048 px web-mercator mosaic
 
-  var state = { proj: 'winkel', src: 'physical', center: 0, grid: true, opacity: 0.35 };
+  var state = {
+    proj: 'winkel', src: 'physical', palette: 'atlas', blend: 'multiply', style: 'full', shade: false,
+    grid: true, opacity: 0.6, sat: 0.45, con: 1.15,
+    lon: 0,   // longitude at the middle of the map (changes when spinning)
+    tilt: 20  // latitude at the middle of the globe face
+  };
 
-  // ---------- canvases ----------
-  var ras = document.getElementById('ras'), vec = document.getElementById('vec');
-  var rctx = ras.getContext('2d'), vctx = vec.getContext('2d');
+  // ---------------- canvas & view ----------------
+  var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
   var W = 0, H = 0, DPR = 1;
-  var rasterCanvas = document.createElement('canvas'); // rendered relief at some transform
-  var rasterT = null; // transform the raster was rendered at
-  var transform = d3.zoomIdentity;
-
-  var projection, path, base;
-  var countries = null, grid = d3.geoGraticule().step([15, 15])();
-  var mosaics = {}; // src -> ImageData-like {data, size}
+  var transform = { k: 1, x: 0, y: 0 };
+  var projection, path, base, pxPerDeg = 1;
+  var countries = null, groups = null, grid = d3.geoGraticule().step([15, 15])();
+  var mosaics = {}, loading = {};
+  var rasterCanvas = document.createElement('canvas'), shadeCanvas = document.createElement('canvas');
+  var rasterOK = false, shadeOK = false;
 
   function panelHeight() {
     if (document.body.classList.contains('hide-panel')) return 0;
     return document.getElementById('panel').getBoundingClientRect().height + 16;
   }
-
-  function resize() {
-    W = window.innerWidth; H = window.innerHeight; DPR = Math.min(window.devicePixelRatio || 1, 2);
-    [ras, vec].forEach(function (c) {
-      c.width = Math.round(W * DPR); c.height = Math.round(H * DPR);
-      c.style.width = W + 'px'; c.style.height = H + 'px';
-    });
-    setupProjection();
-  }
-
   function mapArea() {
     var top = 50, bottom = Math.max(top + 100, H - panelHeight() - 8);
     return { top: top, bottom: bottom, cx: W / 2, cy: (top + bottom) / 2 };
   }
+  function phi() { return state.proj === 'ortho' ? -state.tilt : 0; }
 
-  // Remember the place at the middle of the view and the zoom level
+  function buildProjection() {
+    projection = PROJ[state.proj].make();
+    projection.rotate([0, phi()]);
+    var a = mapArea();
+    projection.fitExtent([[14, a.top], [W - 14, a.bottom]], { type: 'Sphere' });
+    base = { s: projection.scale(), t: projection.translate() };
+    // pixels per degree of longitude at the map's middle, at zoom 1
+    var p0 = projection([0, state.proj === 'ortho' ? state.tilt : 0]);
+    var p1 = projection([1, state.proj === 'ortho' ? state.tilt : 0]);
+    pxPerDeg = (p0 && p1) ? Math.abs(p1[0] - p0[0]) : base.s * Math.PI / 180;
+    path = d3.geoPath(projection, ctx);
+    lut = null;
+  }
+  function applyView(rotLon) {
+    var k = transform.k;
+    projection.scale(base.s * k).translate([base.t[0] * k + transform.x, base.t[1] * k + transform.y]);
+    projection.rotate([rotLon == null ? -state.lon : rotLon, phi()]);
+  }
+  function resize() {
+    W = window.innerWidth; H = window.innerHeight; DPR = Math.min(window.devicePixelRatio || 1, 2);
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  }
+
+  // Remember the place in the middle of the view and the zoom, to restore after a change
   function captureView() {
     if (!projection) return null;
+    applyView();
     var a = mapArea(), c = [a.cx, a.cy];
     var ll = projection.invert(c);
     if (!ll || !isFinite(ll[0]) || !isFinite(ll[1])) return null;
     var back = projection(ll);
-    if (!back || Math.hypot(back[0] - c[0], back[1] - c[1]) > 2) return null; // middle of view is off the map
+    if (!back || Math.hypot(back[0] - c[0], back[1] - c[1]) > 2) return null;
     return { ll: ll, k: transform.k };
   }
-
-  // Rebuild the projection, then put the remembered place back in the middle at the same zoom
   function rebuildKeepingView(v) {
-    transform = d3.zoomIdentity;
-    var rot = (state.proj === 'ortho' && v) ? [-v.ll[0], -v.ll[1]] : null;
-    setupProjection(rot);
-    var t = d3.zoomIdentity;
+    if (v && state.proj === 'ortho') { state.lon = v.ll[0]; state.tilt = Math.max(-89, Math.min(89, v.ll[1])); }
+    transform = { k: 1, x: 0, y: 0 };
+    buildProjection();
     if (v) {
-      var k = v.k;
-      projection.scale(base.s * k).translate([base.t[0] * k, base.t[1] * k]);
+      transform.k = v.k;
+      applyView();
       var p = projection(v.ll), a = mapArea();
-      if (p && isFinite(p[0])) t = d3.zoomIdentity.translate(a.cx - p[0], a.cy - p[1]).scale(k);
+      if (p && isFinite(p[0])) { transform.x = a.cx - p[0]; transform.y = a.cy - p[1]; }
     }
-    d3.select(vec).call(zoom.transform, t);
+    requestDraw(true);
   }
 
-  function setupProjection(rot) {
-    projection = PROJ[state.proj].make();
-    projection.rotate(rot || (state.proj === 'ortho' ? [-state.center, -20] : [-state.center, 0]));
-    var a = mapArea();
-    projection.fitExtent([[14, a.top], [W - 14, a.bottom]], { type: 'Sphere' });
-    base = { s: projection.scale(), t: projection.translate() };
-    path = d3.geoPath(projection, vctx);
-    applyTransform();
-    rasterT = null;
-    drawVectors();
-    scheduleRaster(10);
-  }
-
-  function applyTransform() {
-    var k = transform.k;
-    projection.scale(base.s * k).translate([base.t[0] * k + transform.x, base.t[1] * k + transform.y]);
-  }
-
-  // ---------- vector drawing ----------
-  function drawVectors() {
-    var c = vctx;
-    c.setTransform(DPR, 0, 0, DPR, 0, 0);
-    c.clearRect(0, 0, W, H);
-
-    // relief raster (possibly stale transform while gesturing)
-    rctx.setTransform(1, 0, 0, 1, 0, 0);
-    rctx.clearRect(0, 0, ras.width, ras.height);
-    if (state.src !== 'none' && rasterT && rasterCanvas.width) {
-      var r = transform.k / rasterT.k;
-      rctx.setTransform(DPR * r, 0, 0, DPR * r, DPR * (transform.x - rasterT.x * r), DPR * (transform.y - rasterT.y * r));
-      rctx.drawImage(rasterCanvas, 0, 0, W, H);
-    }
-
-    // sphere backdrop when no relief (or before relief arrives)
-    if (state.src === 'none' || !rasterT) {
-      c.beginPath(); path({ type: 'Sphere' });
-      var g = c.createRadialGradient(W / 2, H / 2, 10, W / 2, H / 2, Math.max(W, H) * 0.6);
-      g.addColorStop(0, '#b9d6e8'); g.addColorStop(1, '#8fb6d3');
-      c.fillStyle = g; c.fill();
-      if (countries && state.src === 'none') {
-        c.beginPath(); path(countries); c.fillStyle = '#efe9dc'; c.fill();
-      }
-    }
-
-    if (state.grid) {
-      c.beginPath(); path(grid);
-      c.strokeStyle = 'rgba(255,255,255,0.45)'; c.lineWidth = 0.6; c.stroke();
-      c.beginPath(); path({ type: 'LineString', coordinates: [[-180, 0], [-90, 0], [0, 0], [90, 0], [180, 0]] });
-      c.strokeStyle = 'rgba(255,255,255,0.7)'; c.lineWidth = 1; c.stroke();
-    }
-
-    if (countries) {
-      if (state.opacity > 0) {
-        c.globalAlpha = state.opacity;
-        for (var i = 0; i < countries.features.length; i++) {
-          var f = countries.features[i];
-          c.beginPath(); path(f); c.fillStyle = f.properties._c; c.fill();
-        }
-        c.globalAlpha = 1;
-      }
-      c.beginPath(); path(countries);
-      c.strokeStyle = 'rgba(60,48,38,0.75)'; c.lineWidth = Math.min(1.6, 0.55 + 0.25 * transform.k); c.stroke();
-    }
-
-    // sphere outline
-    c.beginPath(); path({ type: 'Sphere' });
-    c.strokeStyle = 'rgba(40,52,62,0.55)'; c.lineWidth = 1.2; c.stroke();
-  }
-
-  // ---------- relief mosaic ----------
+  // ---------------- relief mosaics ----------------
   function loadImage(url) {
     return new Promise(function (res) {
       var im = new Image(); im.crossOrigin = 'anonymous';
@@ -278,176 +249,263 @@
       im.src = url;
     });
   }
-
-  function buildMosaic(key) {
-    if (mosaics[key]) return Promise.resolve(mosaics[key]);
-    var src = SRC[key];
+  function fetchMosaic(url, label) {
     var n = 1 << MOSAIC_Z, jobs = [], failed = 0;
-    var cv = document.createElement('canvas'); cv.width = S; cv.height = S;
-    var cx = cv.getContext('2d');
-    setStatus('Loading ' + src.name + ' tiles…');
+    var cv2 = document.createElement('canvas'); cv2.width = S; cv2.height = S;
+    var cx = cv2.getContext('2d');
+    setStatus('Loading ' + label + '…');
     for (var x = 0; x < n; x++) for (var y = 0; y < n; y++) (function (x, y) {
-      var url = src.url.replace('{z}', MOSAIC_Z).replace('{x}', x).replace('{y}', y);
-      jobs.push(loadImage(url).then(function (im) { if (im) cx.drawImage(im, x * TILE, y * TILE); else failed++; }));
+      var u = url.replace('{z}', MOSAIC_Z).replace('{x}', x).replace('{y}', y);
+      jobs.push(loadImage(u).then(function (im) { if (im) cx.drawImage(im, x * TILE, y * TILE); else failed++; }));
     })(x, y);
     return Promise.all(jobs).then(function () {
+      if (failed === n * n) throw new Error(label + ' failed to load');
       var img;
       try { img = cx.getImageData(0, 0, S, S); }
-      catch (e) { throw new Error(src.name + ' does not allow its images to be reused in a canvas'); }
-      if (failed === n * n) throw new Error(src.name + ' tiles failed to load');
-      if (src.dem) img = colorizeDEM(img);
-      mosaics[key] = { data: img.data, failed: failed };
-      return mosaics[key];
+      catch (e) { throw new Error(label + ' does not allow its images to be reused here'); }
+      return { data: img.data, failed: failed };
     });
   }
-
-  // Our relief: elevation color ramp + hillshade, computed from Terrarium tiles
+  // Elevation -> our relief colors + a separate shading overlay
   var RAMP = [
     [-9000, [29, 61, 99]], [-5000, [47, 95, 143]], [-2000, [93, 143, 189]], [-200, [141, 185, 218]], [-1, [180, 211, 232]],
     [0, [159, 192, 143]], [150, [181, 204, 148]], [500, [212, 215, 162]], [1000, [227, 211, 164]], [1800, [207, 180, 138]],
     [2800, [184, 158, 134]], [4000, [221, 214, 207]], [5500, [247, 245, 242]]
   ];
-  function rampColor(e) {
-    if (e <= RAMP[0][0]) return RAMP[0][1];
-    for (var i = 1; i < RAMP.length; i++) {
-      if (e <= RAMP[i][0]) {
-        var a = RAMP[i - 1], b = RAMP[i], t = (e - a[0]) / (b[0] - a[0]);
-        return [a[1][0] + (b[1][0] - a[1][0]) * t, a[1][1] + (b[1][1] - a[1][1]) * t, a[1][2] + (b[1][2] - a[1][2]) * t];
+  function rampColor(e, out) {
+    var i = 1;
+    if (e <= RAMP[0][0]) { out[0] = RAMP[0][1][0]; out[1] = RAMP[0][1][1]; out[2] = RAMP[0][1][2]; return; }
+    while (i < RAMP.length && e > RAMP[i][0]) i++;
+    if (i >= RAMP.length) { var l = RAMP[RAMP.length - 1][1]; out[0] = l[0]; out[1] = l[1]; out[2] = l[2]; return; }
+    var a = RAMP[i - 1], b = RAMP[i], t = (e - a[0]) / (b[0] - a[0]);
+    out[0] = a[1][0] + (b[1][0] - a[1][0]) * t; out[1] = a[1][1] + (b[1][1] - a[1][1]) * t; out[2] = a[1][2] + (b[1][2] - a[1][2]) * t;
+  }
+  function buildDEM() {
+    if (mosaics.relief) return Promise.resolve();
+    if (loading.dem) return loading.dem;
+    loading.dem = fetchMosaic(DEM_URL, 'elevation').then(function (m) {
+      var d = m.data, N = S * S, elev = new Float32Array(N);
+      for (var i = 0; i < N; i++) { var p = i * 4; elev[i] = (d[p] * 256 + d[p + 1] + d[p + 2] / 256) - 32768; }
+      var reliefData = new Uint8ClampedArray(N * 4), shadeData = new Uint8ClampedArray(N * 4);
+      var azm = (360 - 315 + 90) * Math.PI / 180, zen = Math.PI / 4, cz = Math.cos(zen), sz = Math.sin(zen);
+      var exag = 6, circ = 40075016, col = [0, 0, 0];
+      for (var y = 0; y < S; y++) {
+        var lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / S)));
+        var px = (circ / S) * Math.cos(lat);
+        var y0 = Math.max(0, y - 1), y1 = Math.min(S - 1, y + 1);
+        for (var x = 0; x < S; x++) {
+          var x0 = (x - 1 + S) % S, x1 = (x + 1) % S, j = y * S + x, e = elev[j];
+          var dzdx = (elev[y * S + x1] - elev[y * S + x0]) / (2 * px) * exag;
+          var dzdy = (elev[y1 * S + x] - elev[y0 * S + x]) / (2 * px) * exag;
+          var slope = Math.atan(Math.sqrt(dzdx * dzdx + dzdy * dzdy));
+          var aspect = Math.atan2(dzdy, -dzdx);
+          var shade = cz * Math.cos(slope) + sz * Math.sin(slope) * Math.cos(azm - aspect);
+          var delta = shade - cz; // 0 on flat ground, negative in shadow, positive in light
+          rampColor(e, col);
+          var w = e > 0 ? 1 : 0.35, mlt = 1 + w * delta * 1.1, q = j * 4;
+          reliefData[q] = col[0] * mlt; reliefData[q + 1] = col[1] * mlt; reliefData[q + 2] = col[2] * mlt; reliefData[q + 3] = 255;
+          if (e > 0 && delta < 0) { shadeData[q] = 35; shadeData[q + 1] = 26; shadeData[q + 2] = 18; shadeData[q + 3] = Math.min(200, -delta * 520); }
+          else if (e > 0) { shadeData[q] = 255; shadeData[q + 1] = 255; shadeData[q + 2] = 255; shadeData[q + 3] = Math.min(110, delta * 260); }
+          else { shadeData[q + 3] = 0; }
+        }
       }
-    }
-    return RAMP[RAMP.length - 1][1];
+      mosaics.relief = { data: reliefData, failed: m.failed };
+      mosaics.shade = { data: shadeData, failed: m.failed };
+    }).catch(function (err) { delete loading.dem; throw err; });
+    return loading.dem;
   }
-  function colorizeDEM(img) {
-    var d = img.data, N = S * S, elev = new Float32Array(N);
-    for (var i = 0; i < N; i++) {
-      var p = i * 4;
-      elev[i] = (d[p] * 256 + d[p + 1] + d[p + 2] / 256) - 32768;
-    }
-    // light from the northwest (compass 315 deg) converted to math angle
-    var az = (360 - 315 + 90) * Math.PI / 180, alt = 45 * Math.PI / 180, zen = Math.PI / 2 - alt;
-    var exag = 6, circ = 40075016;
-    for (var y = 0; y < S; y++) {
-      var lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / S)));
-      var px = (circ / S) * Math.cos(lat);
-      var y0 = Math.max(0, y - 1), y1 = Math.min(S - 1, y + 1);
-      for (var x = 0; x < S; x++) {
-        var x0 = (x - 1 + S) % S, x1 = (x + 1) % S, i2 = y * S + x;
-        var e = elev[i2];
-        var dzdx = (elev[y * S + x1] - elev[y * S + x0]) / (2 * px) * exag;
-        var dzdy = (elev[y1 * S + x] - elev[y0 * S + x]) / (2 * px) * exag;
-        var slope = Math.atan(Math.sqrt(dzdx * dzdx + dzdy * dzdy));
-        var aspect = Math.atan2(dzdy, -dzdx);
-        var shade = Math.cos(zen) * Math.cos(slope) + Math.sin(zen) * Math.sin(slope) * Math.cos(az - aspect);
-        var col = rampColor(e);
-        var w = e > 0 ? 1 : 0.35;
-        var m = 1 + w * (shade - Math.cos(zen)) * 1.1;
-        var p2 = i2 * 4;
-        d[p2] = Math.max(0, Math.min(255, col[0] * m));
-        d[p2 + 1] = Math.max(0, Math.min(255, col[1] * m));
-        d[p2 + 2] = Math.max(0, Math.min(255, col[2] * m));
-        d[p2 + 3] = 255;
-      }
-    }
-    return img;
+  function ensureSource(key) {
+    if (key === 'none' || mosaics[key]) return Promise.resolve();
+    if (SRC[key].dem) return buildDEM();
+    if (loading[key]) return loading[key];
+    loading[key] = fetchMosaic(SRC[key].url, SRC[key].name).then(function (m) { mosaics[key] = m; })
+      .catch(function (err) { delete loading[key]; throw err; }); // allow a retry next time
+    return loading[key];
   }
 
-  // ---------- reprojection ----------
-  var rasterTimer = null, rasterJob = 0;
-  function scheduleRaster(delay) {
-    clearTimeout(rasterTimer);
-    rasterTimer = setTimeout(renderRaster, delay == null ? 250 : delay);
+  // ---------------- lookup table: screen pixel -> mosaic position ----------------
+  // Built with longitude rotation 0; spinning just shifts the mosaic x by lon * S/360.
+  var lut = null;
+  function lutKey(r) {
+    return [state.proj, W, H, r, transform.k.toFixed(4), transform.x.toFixed(1), transform.y.toFixed(1), state.tilt.toFixed(2)].join('|');
   }
-
-  function renderRaster() {
-    var job = ++rasterJob;
-    if (state.src === 'none') { rasterT = null; drawVectors(); updateStatus(); return; }
-    buildMosaic(state.src).then(function (mo) {
-      if (job !== rasterJob) return;
-      setStatus('Bending ' + SRC[state.src].name + ' into ' + PROJ[state.proj].name + '…');
-      setTimeout(function () {
-        if (job !== rasterJob) return;
-        var t0 = performance.now();
-        reproject(mo.data);
-        rasterT = { k: transform.k, x: transform.x, y: transform.y };
-        drawVectors();
-        updateStatus(Math.round(performance.now() - t0), mo.failed);
-      }, 20);
-    }).catch(function (err) {
-      if (job !== rasterJob) return;
-      rasterT = null; drawVectors();
-      setStatus('Relief problem: ' + err.message);
-    });
-  }
-
-  function reproject(src) {
-    // render at up to 1.5x CSS pixels; vectors stay crisp on top
-    var r = Math.min(DPR, 1.5);
+  function getLUT(r) {
+    var key = lutKey(r);
+    if (lut && lut.key === key) return lut;
     var w = Math.max(1, Math.round(W * r)), h = Math.max(1, Math.round(H * r));
-    rasterCanvas.width = w; rasterCanvas.height = h;
-    var rc = rasterCanvas.getContext('2d');
-
-    // mask of the sphere outline
-    rc.setTransform(r, 0, 0, r, 0, 0);
-    rc.clearRect(0, 0, W, H);
-    rc.beginPath(); d3.geoPath(projection, rc)({ type: 'Sphere' }); rc.fillStyle = '#000'; rc.fill();
-    var out = rc.getImageData(0, 0, w, h), od = out.data;
-
-    // invert on a coarse grid, interpolate between
+    applyView(0);
+    // sphere mask
+    var mc = document.createElement('canvas'); mc.width = w; mc.height = h;
+    var mx2 = mc.getContext('2d'); mx2.setTransform(r, 0, 0, r, 0, 0);
+    mx2.beginPath(); d3.geoPath(projection, mx2)({ type: 'Sphere' }); mx2.fillStyle = '#000'; mx2.fill();
+    var mask = mx2.getImageData(0, 0, w, h).data;
+    var MX = new Float32Array(w * h), MY = new Float32Array(w * h);
     var STEP = 3, gw = Math.ceil(w / STEP) + 1, gh = Math.ceil(h / STEP) + 1;
     var GL = new Float32Array(gw * gh), GP = new Float32Array(gw * gh);
     for (var gy = 0; gy < gh; gy++) for (var gx = 0; gx < gw; gx++) {
-      var ll = projection.invert([(gx * STEP + 0.5) / r, (gy * STEP + 0.5) / r]);
-      var gi = gy * gw + gx;
+      var ll = projection.invert([(gx * STEP + 0.5) / r, (gy * STEP + 0.5) / r]), gi = gy * gw + gx;
       if (ll && isFinite(ll[0]) && isFinite(ll[1])) { GL[gi] = ll[0]; GP[gi] = ll[1]; } else { GL[gi] = NaN; GP[gi] = NaN; }
     }
-    var DEG = Math.PI / 180, inv360 = S / 360;
+    var DEG = Math.PI / 180, sx = S / 360;
     for (var y = 0; y < h; y++) {
       var gy0 = Math.floor(y / STEP), fy = (y - gy0 * STEP) / STEP;
       for (var x = 0; x < w; x++) {
-        var o = (y * w + x) * 4;
-        if (od[o + 3] < 128) { od[o + 3] = 0; continue; }
+        var i = y * w + x;
+        if (mask[i * 4 + 3] < 128) { MX[i] = NaN; continue; }
         var gx0 = Math.floor(x / STEP), fx = (x - gx0 * STEP) / STEP;
-        var a = gy0 * gw + gx0, b = a + 1, c2 = a + gw, d2 = c2 + 1;
-        var lon, lat;
-        var la = GL[a], lb = GL[b], lc = GL[c2], ld = GL[d2];
-        if (la === la && lb === lb && lc === lc && ld === ld &&
-            Math.max(la, lb, lc, ld) - Math.min(la, lb, lc, ld) < 20) {
+        var a = gy0 * gw + gx0, b = a + 1, c = a + gw, d = c + 1;
+        var la = GL[a], lb = GL[b], lc = GL[c], ld = GL[d], lon, lat;
+        if (la === la && lb === lb && lc === lc && ld === ld && Math.max(la, lb, lc, ld) - Math.min(la, lb, lc, ld) < 20) {
           lon = (la * (1 - fx) + lb * fx) * (1 - fy) + (lc * (1 - fx) + ld * fx) * fy;
-          lat = (GP[a] * (1 - fx) + GP[b] * fx) * (1 - fy) + (GP[c2] * (1 - fx) + GP[d2] * fx) * fy;
+          lat = (GP[a] * (1 - fx) + GP[b] * fx) * (1 - fy) + (GP[c] * (1 - fx) + GP[d] * fx) * fy;
         } else {
-          var ll2 = projection.invert([(x + 0.5) / r, (y + 0.5) / r]);
-          if (!ll2 || !isFinite(ll2[0])) { od[o + 3] = 0; continue; }
-          lon = ll2[0]; lat = ll2[1];
+          var l2 = projection.invert([(x + 0.5) / r, (y + 0.5) / r]);
+          if (!l2 || !isFinite(l2[0])) { MX[i] = NaN; continue; }
+          lon = l2[0]; lat = l2[1];
         }
         if (lat > 85.05) lat = 85.05; else if (lat < -85.05) lat = -85.05;
-        var mx = (lon + 180) * inv360 - 0.5;
+        MX[i] = (lon + 180) * sx - 0.5;
         var my = (1 - Math.log(Math.tan(Math.PI / 4 + lat * DEG / 2)) / Math.PI) / 2 * S - 0.5;
-        // bilinear sample with horizontal wrap
-        var ix = Math.floor(mx), iy = Math.floor(my), tx = mx - ix, ty = my - iy;
-        if (iy < 0) { iy = 0; ty = 0; } if (iy > S - 2) { iy = S - 2; ty = 1; }
-        var x0 = ((ix % S) + S) % S, x1 = (x0 + 1) % S;
-        var p00 = (iy * S + x0) * 4, p10 = (iy * S + x1) * 4, p01 = ((iy + 1) * S + x0) * 4, p11 = ((iy + 1) * S + x1) * 4;
-        for (var ch = 0; ch < 3; ch++) {
-          od[o + ch] = (src[p00 + ch] * (1 - tx) + src[p10 + ch] * tx) * (1 - ty) + (src[p01 + ch] * (1 - tx) + src[p11 + ch] * tx) * ty;
-        }
-        od[o + 3] = 255;
+        MY[i] = my < 0 ? 0 : (my > S - 1.001 ? S - 1.001 : my);
       }
     }
-    rc.setTransform(1, 0, 0, 1, 0, 0);
-    rc.putImageData(out, 0, 0);
+    applyView();
+    lut = { key: key, w: w, h: h, MX: MX, MY: MY };
+    return lut;
   }
 
-  function updateStatus(ms, failed) {
+  // Sample a mosaic through the lookup table into a canvas (spin = horizontal shift)
+  function sampleInto(canvas, L, src, withAlpha, adjust) {
+    if (canvas.width !== L.w || canvas.height !== L.h) { canvas.width = L.w; canvas.height = L.h; }
+    var c2 = canvas.getContext('2d');
+    var out = c2.createImageData(L.w, L.h), od = out.data;
+    var shift = state.lon * S / 360, MX = L.MX, MY = L.MY, n = L.w * L.h;
+    var sat = adjust ? state.sat : 1, con = adjust ? state.con : 1, doAdj = adjust && (sat !== 1 || con !== 1);
+    for (var i = 0; i < n; i++) {
+      var mx = MX[i];
+      if (mx !== mx) continue; // outside the map: leave transparent
+      mx += shift; mx -= S * Math.floor(mx / S);
+      var my = MY[i], ix = mx | 0, iy = my | 0, tx = mx - ix, ty = my - iy;
+      var x1 = ix + 1 === S ? 0 : ix + 1;
+      var p00 = (iy * S + ix) * 4, p10 = (iy * S + x1) * 4, p01 = p00 + S * 4, p11 = p10 + S * 4;
+      var w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty, o = i * 4;
+      var r = src[p00] * w00 + src[p10] * w10 + src[p01] * w01 + src[p11] * w11;
+      var g = src[p00 + 1] * w00 + src[p10 + 1] * w10 + src[p01 + 1] * w01 + src[p11 + 1] * w11;
+      var b = src[p00 + 2] * w00 + src[p10 + 2] * w10 + src[p01 + 2] * w01 + src[p11 + 2] * w11;
+      if (doAdj) {
+        var lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        r = (lum + (r - lum) * sat - 128) * con + 128;
+        g = (lum + (g - lum) * sat - 128) * con + 128;
+        b = (lum + (b - lum) * sat - 128) * con + 128;
+      }
+      od[o] = r; od[o + 1] = g; od[o + 2] = b;
+      od[o + 3] = withAlpha ? (src[p00 + 3] * w00 + src[p10 + 3] * w10 + src[p01 + 3] * w01 + src[p11 + 3] * w11) : 255;
+    }
+    c2.putImageData(out, 0, 0);
+  }
+
+  // ---------------- drawing ----------------
+  var drawPending = false, interacting = false, idleTimer = null, lastWasLow = false;
+  function requestDraw(full) {
+    if (full) { interacting = false; }
+    if (!drawPending) { drawPending = true; requestAnimationFrame(draw); }
+  }
+  function markInteracting() {
+    interacting = true;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(function () { interacting = false; if (lastWasLow) requestDraw(); }, 180);
+  }
+
+  function draw() {
+    drawPending = false;
+    if (!projection) return;
+    var rHigh = Math.min(DPR, 1.5), r = interacting ? Math.max(0.5, rHigh * 0.5) : rHigh;
+    lastWasLow = interacting;
+    var t0 = performance.now();
+
+    var srcKey = state.src === 'relief' ? 'relief' : state.src;
+    rasterOK = false; shadeOK = false;
+    var needRaster = state.src !== 'none' && mosaics[srcKey];
+    var needShade = state.shade && mosaics.shade;
+    if (needRaster || needShade) {
+      var L = getLUT(r);
+      if (needRaster) { sampleInto(rasterCanvas, L, mosaics[srcKey].data, false, true); rasterOK = true; }
+      if (needShade) { sampleInto(shadeCanvas, L, mosaics.shade.data, true, false); shadeOK = true; }
+    }
+
+    applyView();
+    projection.precision(interacting ? 1.5 : 0.5);
+    var c = ctx;
+    c.setTransform(DPR, 0, 0, DPR, 0, 0);
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+    c.clearRect(0, 0, W, H);
+
+    if (rasterOK) {
+      c.imageSmoothingEnabled = true;
+      c.drawImage(rasterCanvas, 0, 0, W, H);
+    } else {
+      c.beginPath(); path({ type: 'Sphere' });
+      var g = c.createRadialGradient(W / 2, H / 2, 10, W / 2, H / 2, Math.max(W, H) * 0.6);
+      g.addColorStop(0, '#c4dcea'); g.addColorStop(1, '#9cc0d8');
+      c.fillStyle = g; c.fill();
+      if (countries) { c.beginPath(); path(countries); c.fillStyle = '#f3efe6'; c.fill(); }
+    }
+
+    if (state.grid) {
+      c.beginPath(); path(grid);
+      c.strokeStyle = 'rgba(255,255,255,0.45)'; c.lineWidth = 0.6; c.stroke();
+      c.beginPath(); path({ type: 'LineString', coordinates: [[-180, 0], [-90, 0], [0, 0], [90, 0], [180, 0]] });
+      c.strokeStyle = 'rgba(255,255,255,0.75)'; c.lineWidth = 1; c.stroke();
+    }
+
+    if (groups && state.opacity > 0) {
+      var pal = PALETTES[state.palette];
+      c.globalCompositeOperation = state.blend === 'multiply' ? 'multiply' : 'source-over';
+      var band = Math.max(3, Math.min(10, 2.5 + 1.3 * transform.k));
+      for (var gi = 0; gi < 7; gi++) {
+        var grp = groups[gi]; if (!grp.length) continue;
+        c.beginPath();
+        for (var j = 0; j < grp.length; j++) path(grp[j]);
+        c.fillStyle = pal[gi]; c.strokeStyle = pal[gi];
+        if (state.style === 'full') {
+          c.globalAlpha = state.opacity; c.fill();
+        } else {
+          c.globalAlpha = state.opacity * 0.35; c.fill();
+          // countries of one color never touch, so clipping to the group keeps each band inside its own country
+          c.save(); c.clip();
+          c.globalAlpha = Math.min(1, state.opacity + 0.3); c.lineWidth = band * 2; c.lineJoin = 'round'; c.stroke();
+          c.restore();
+        }
+      }
+      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+    }
+
+    if (shadeOK) c.drawImage(shadeCanvas, 0, 0, W, H);
+
+    if (countries) {
+      c.beginPath(); path(countries);
+      c.strokeStyle = 'rgba(55,44,35,0.75)'; c.lineWidth = Math.min(1.6, 0.55 + 0.22 * transform.k); c.stroke();
+    }
+    c.beginPath(); path({ type: 'Sphere' });
+    c.strokeStyle = 'rgba(40,52,62,0.55)'; c.lineWidth = 1.2; c.stroke();
+
+    if (!interacting) updateStatus(Math.round(performance.now() - t0));
+  }
+
+  function updateStatus(ms) {
     var t = PROJ[state.proj].name + ' · ' + SRC[state.src].name;
     if (countries) t += ' · ' + countries.features.length + ' countries';
+    if (loading.busy) t += ' · loading…';
+    if (loading.err) t += ' · Relief problem: ' + loading.err;
     if (transform.k > 2.2 && state.src !== 'none') t += ' · relief softens this close';
-    if (failed) t += ' · ' + failed + ' relief tiles missing';
-    if (ms != null) t += ' · drawn in ' + ms + ' ms';
+    if (ms != null) t += ' · ' + ms + ' ms';
     setStatus(t);
-    document.getElementById('credit').textContent = SRC[state.src].credit + (countries ? ' · Borders: Natural Earth' : '');
+    var cr = SRC[state.src].credit;
+    if (state.shade && state.src !== 'relief') cr += (cr ? ' · ' : '') + 'Shading: Mapzen Terrain Tiles';
+    document.getElementById('credit').textContent = cr + (countries ? ' · Borders: Natural Earth' : '');
   }
 
-  // ---------- countries ----------
+  // ---------------- countries ----------------
   function rewind(f) {
     var g = f.geometry; if (!g) return;
     var polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
@@ -462,74 +520,161 @@
       if (i >= urls.length) { setStatus('Could not load countries (relief still works)'); return; }
       fetch(urls[i]).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(function (gj) {
+          groups = [[], [], [], [], [], [], []];
           gj.features.forEach(function (f, idx) {
             rewind(f);
             var p = f.properties || {};
             var m = Number(p.MAPCOLOR7 || p.mapcolor7) || ((idx % 7) + 1);
-            p._c = PALETTE7[(m - 1) % 7];
+            p._m = ((m - 1) % 7 + 7) % 7;
             f.properties = p;
+            groups[p._m].push(f);
           });
           countries = gj;
-          drawVectors(); updateStatus();
+          requestDraw(true);
         })
         .catch(function () { attempt(i + 1); });
     }
     attempt(0);
   }
 
-  // ---------- interaction ----------
-  var zoom = d3.zoom().scaleExtent([1, 6])
-    .on('zoom', function (e) { transform = e.transform; applyTransform(); drawVectors(); hideTip(); })
-    .on('end', function () { scheduleRaster(300); });
-  d3.select(vec).call(zoom).on('dblclick.zoom', null);
+  // ---------------- source switching ----------------
+  function useSources() {
+    var jobs = [];
+    if (state.src !== 'none') jobs.push(ensureSource(state.src));
+    if (state.shade) jobs.push(buildDEM());
+    loading.busy = true; loading.err = null; requestDraw(true);
+    Promise.all(jobs).then(function () { loading.busy = false; requestDraw(true); })
+      .catch(function (err) { loading.busy = false; loading.err = err.message; requestDraw(true); });
+  }
+
+  // ---------------- gestures: spin, pan, zoom ----------------
+  var pointers = new Map(), last = null, tapStart = null, vel = 0, velTilt = 0, lastMoveT = 0, momentumId = null;
+  function spinBy(dx) { state.lon -= dx / (pxPerDeg * transform.k); state.lon = ((state.lon + 540) % 360) - 180; }
+  function tiltBy(dy) { state.tilt = Math.max(-89, Math.min(89, state.tilt + dy / (pxPerDeg * transform.k))); }
+  function zoomAt(px, py, factor) {
+    // screen = k * (position at zoom 1) + offset, so keep the point under the fingers fixed
+    var k2 = Math.max(1, Math.min(8, transform.k * factor)), f = k2 / transform.k;
+    transform.x = px - (px - transform.x) * f;
+    transform.y = py - (py - transform.y) * f;
+    transform.k = k2;
+    if (k2 === 1) { transform.x = 0; transform.y = 0; } // fully zoomed out: recenter the whole world
+  }
+  function stopMomentum() { if (momentumId) cancelAnimationFrame(momentumId); momentumId = null; }
+  function midDist() {
+    var ps = Array.from(pointers.values());
+    if (ps.length < 2) return { x: ps[0].x, y: ps[0].y, d: 0 };
+    return { x: (ps[0].x + ps[1].x) / 2, y: (ps[0].y + ps[1].y) / 2, d: Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y) };
+  }
+  function moveBy(dx, dy) {
+    spinBy(dx);
+    if (state.proj === 'ortho') tiltBy(dy); else transform.y += dy;
+  }
+
+  cv.addEventListener('pointerdown', function (e) {
+    cv.setPointerCapture(e.pointerId);
+    stopMomentum(); hideTip();
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    last = midDist(); vel = 0; velTilt = 0; lastMoveT = performance.now();
+    tapStart = pointers.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now(), moved: false } : null;
+  });
+  cv.addEventListener('pointermove', function (e) {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    var m = midDist(), now = performance.now(), dt = Math.max(1, now - lastMoveT);
+    var dx = m.x - last.x, dy = m.y - last.y;
+    if (tapStart && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) > 6) tapStart.moved = true;
+    if (pointers.size >= 2 && last.d > 0 && m.d > 0) zoomAt(m.x, m.y, m.d / last.d);
+    var before = state.lon, beforeTilt = state.tilt;
+    moveBy(dx, dy);
+    var dl = state.lon - before; if (dl > 180) dl -= 360; if (dl < -180) dl += 360;
+    vel = 0.75 * (dl / dt) + 0.25 * vel;
+    velTilt = 0.75 * ((state.tilt - beforeTilt) / dt) + 0.25 * velTilt;
+    lastMoveT = now; last = m;
+    markInteracting(); requestDraw();
+  });
+  function endPointer(e) {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.delete(e.pointerId);
+    if (pointers.size > 0) { last = midDist(); return; }
+    if (tapStart && !tapStart.moved && performance.now() - tapStart.t < 350) { showTip(e.clientX, e.clientY); return; }
+    if (performance.now() - lastMoveT < 80 && (Math.abs(vel) > 0.01 || Math.abs(velTilt) > 0.01)) startMomentum();
+  }
+  cv.addEventListener('pointerup', endPointer);
+  cv.addEventListener('pointercancel', endPointer);
+  cv.addEventListener('wheel', function (e) {
+    e.preventDefault(); stopMomentum();
+    zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015));
+    markInteracting(); requestDraw();
+  }, { passive: false });
+
+  function startMomentum() {
+    var prev = performance.now();
+    function step(now) {
+      var dt = Math.min(50, now - prev); prev = now;
+      state.lon += vel * dt; state.lon = ((state.lon + 540) % 360) - 180;
+      if (state.proj === 'ortho') state.tilt = Math.max(-89, Math.min(89, state.tilt + velTilt * dt));
+      var decay = Math.pow(0.94, dt / 16); vel *= decay; velTilt *= decay;
+      markInteracting(); requestDraw();
+      if (Math.abs(vel) > 0.002 || Math.abs(velTilt) > 0.002) momentumId = requestAnimationFrame(step); else momentumId = null;
+    }
+    momentumId = requestAnimationFrame(step);
+  }
 
   var tip = document.getElementById('tip');
   function hideTip() { tip.style.display = 'none'; }
-  vec.addEventListener('click', function (ev) {
+  function showTip(x, y) {
     if (!countries) return;
-    var ll = projection.invert([ev.clientX, ev.clientY]);
+    applyView();
+    var ll = projection.invert([x, y]);
     if (!ll || !isFinite(ll[0])) { hideTip(); return; }
     var back = projection(ll);
-    if (!back || Math.hypot(back[0] - ev.clientX, back[1] - ev.clientY) > 2) { hideTip(); return; }
+    if (!back || Math.hypot(back[0] - x, back[1] - y) > 2) { hideTip(); return; }
     for (var i = 0; i < countries.features.length; i++) {
       var f = countries.features[i];
       if (d3.geoContains(f, ll)) {
         var p = f.properties;
         tip.textContent = p.NAME_EN || p.NAME || p.ADMIN || 'Country';
-        tip.style.left = ev.clientX + 'px'; tip.style.top = ev.clientY + 'px'; tip.style.display = 'block';
+        tip.style.left = x + 'px'; tip.style.top = y + 'px'; tip.style.display = 'block';
         return;
       }
     }
     hideTip();
-  });
-
-  function resetZoom() { transform = d3.zoomIdentity; d3.select(vec).call(zoom.transform, d3.zoomIdentity); }
-
-  function syncButtons() {
-    document.querySelectorAll('[data-proj]').forEach(function (b) { b.classList.toggle('active', b.dataset.proj === state.proj); });
-    document.querySelectorAll('[data-src]').forEach(function (b) { b.classList.toggle('active', b.dataset.src === state.src); });
-    document.querySelectorAll('[data-center]').forEach(function (b) { b.classList.toggle('active', Number(b.dataset.center) === state.center); });
-    document.getElementById('grid-btn').classList.toggle('active', state.grid);
-    document.getElementById('note').textContent = PROJ[state.proj].note;
   }
 
-  document.querySelectorAll('[data-proj]').forEach(function (b) {
-    b.addEventListener('click', function () {
-      var v = captureView();
-      state.proj = b.dataset.proj; syncButtons(); rebuildKeepingView(v);
-    });
+  // ---------------- controls ----------------
+  function syncButtons() {
+    function mark(attr, val) { document.querySelectorAll('[' + attr + ']').forEach(function (b) { b.classList.toggle('active', b.getAttribute(attr) === String(val)); }); }
+    mark('data-proj', state.proj); mark('data-src', state.src); mark('data-pal', state.palette);
+    mark('data-blend', state.blend); mark('data-style', state.style);
+    document.querySelectorAll('[data-center]').forEach(function (b) { b.classList.remove('active'); });
+    document.getElementById('grid-btn').classList.toggle('active', state.grid);
+    document.getElementById('shade-btn').classList.toggle('active', state.shade);
+    document.getElementById('note').textContent = PROJ[state.proj].note +
+      (state.proj === 'ortho' ? '' : ' Drag sideways to spin; flick to let it coast.');
+  }
+  function on(sel, fn) { document.querySelectorAll(sel).forEach(function (b) { b.addEventListener('click', function () { fn(b); }); }); }
+
+  on('[data-proj]', function (b) { var v = captureView(); state.proj = b.dataset.proj; syncButtons(); rebuildKeepingView(v); });
+  on('[data-src]', function (b) { state.src = b.dataset.src; syncButtons(); useSources(); });
+  on('[data-pal]', function (b) { state.palette = b.dataset.pal; syncButtons(); requestDraw(true); });
+  on('[data-blend]', function (b) { state.blend = b.dataset.blend; syncButtons(); requestDraw(true); });
+  on('[data-style]', function (b) { state.style = b.dataset.style; syncButtons(); requestDraw(true); });
+  on('#shade-btn', function () { state.shade = !state.shade; syncButtons(); useSources(); });
+  on('#grid-btn', function () { state.grid = !state.grid; syncButtons(); requestDraw(true); });
+  on('[data-center]', function (b) {
+    stopMomentum(); state.lon = Number(b.dataset.center);
+    if (state.proj === 'ortho') { state.tilt = 20; lut = null; buildProjection(); }
+    requestDraw(true);
   });
-  document.querySelectorAll('[data-src]').forEach(function (b) {
-    b.addEventListener('click', function () { state.src = b.dataset.src; syncButtons(); rasterT = null; drawVectors(); scheduleRaster(10); });
-  });
-  document.querySelectorAll('[data-center]').forEach(function (b) {
-    b.addEventListener('click', function () { state.center = Number(b.dataset.center); syncButtons(); resetZoom(); setupProjection(); });
-  });
-  document.getElementById('grid-btn').addEventListener('click', function () { state.grid = !state.grid; syncButtons(); drawVectors(); });
-  var op = document.getElementById('opacity');
-  op.addEventListener('input', function () {
-    state.opacity = op.value / 100; document.getElementById('opacity-val').textContent = op.value + '%'; drawVectors();
-  });
+
+  function slider(id, valId, fmt, apply) {
+    var el = document.getElementById(id), vl = document.getElementById(valId);
+    el.addEventListener('input', function () { apply(Number(el.value)); vl.textContent = fmt(Number(el.value)); markInteracting(); requestDraw(); });
+  }
+  slider('opacity', 'opacity-val', function (v) { return v + '%'; }, function (v) { state.opacity = v / 100; });
+  slider('sat', 'sat-val', function (v) { return v + '%'; }, function (v) { state.sat = v / 100; });
+  slider('con', 'con-val', function (v) { return (v > 0 ? '+' : '') + v; }, function (v) { state.con = 1 + v / 100; });
+
   document.getElementById('toggle-panel').addEventListener('click', function () {
     var v = captureView();
     var hidden = document.body.classList.toggle('hide-panel');
@@ -543,9 +688,13 @@
     rT = setTimeout(function () { var v = pendingView; pendingView = null; resize(); rebuildKeepingView(v); }, 200);
   });
 
+  // ---------------- start ----------------
   syncButtons();
   resize();
+  buildProjection();
+  requestDraw(true);
   loadCountries();
+  useSources();
 })();
 </script>
 </body>
