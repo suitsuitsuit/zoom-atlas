@@ -8,7 +8,7 @@
 <link rel="icon" href="data:," />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600&family=Source+Serif+4:ital,wght@1,400;1,500&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:ital,wght@0,500;0,600;1,400;1,500&display=swap" rel="stylesheet" />
 <title>Zoom Atlas - World View Test</title>
 <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/d3-geo-projection@4.0.0/dist/d3-geo-projection.min.js"></script>
@@ -70,7 +70,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 10</div>
+<div class="tag">World Test 11</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -116,6 +116,7 @@
     <div class="slider"><span>Basemap contrast</span><input type="range" id="con" min="-30" max="60" value="15" /><span class="val" id="con-val">+15</span></div>
     <div class="slider"><span>Gamma</span><input type="range" id="gamma" min="50" max="250" value="100" /><span class="val" id="gamma-val">1.00</span></div>
     <div class="slider"><span>Even out</span><input type="range" id="even" min="0" max="100" value="0" /><span class="val" id="even-val">0%</span></div>
+    <div class="slider"><span>Calm water</span><input type="range" id="calm" min="0" max="90" value="40" /><span class="val" id="calm-val">40%</span></div>
   </div>
   <div class="row">
     <div class="label">Center &amp; layers</div>
@@ -124,6 +125,12 @@
     <button class="chip" data-center="150">Pacific</button>
     <button class="chip" id="grid-btn">Lat/long</button>
     <button class="chip" id="labels-btn">Labels</button>
+  </div>
+  <div class="row">
+    <div class="label">Lettering</div>
+    <button class="chip" data-letter="classic">Classic serif</button>
+    <button class="chip" data-letter="light">Light sans</button>
+    <button class="chip" data-letter="bold">Bold sans</button>
   </div>
   <div class="note" id="note"></div>
 </div>
@@ -177,7 +184,7 @@
 
   var state = {
     proj: 'winkel', src: 'physical', palette: 'atlas', blend: 'multiply', style: 'full', shade: false,
-    grid: true, labels: true, iceWhite: true, opacity: 0.6, sat: 0.45, con: 1.15, gamma: 1, even: 0,
+    grid: true, labels: true, iceWhite: true, calm: 0.4, letter: 'classic', opacity: 0.6, sat: 0.45, con: 1.15, gamma: 1, even: 0,
     lon: 0,   // longitude at the middle of the map (changes when spinning)
     tilt: 20  // latitude at the middle of the globe face
   };
@@ -739,7 +746,9 @@
       c.clearRect(0, 0, W, H);
       c.save(); c.setTransform(warp.f, 0, 0, warp.f, DPR * warp.x, DPR * warp.y);
       c.imageSmoothingEnabled = true; c.drawImage(frameCanvas, 0, 0); c.restore();
+      warpNow = true;
       if (state.labels) drawLabels(c);
+      warpNow = false;
       return;
     }
     if (!warp && interacting) frameOK = false;
@@ -762,6 +771,15 @@
       c.fillStyle = g; c.fill();
       if (FP && !advanced) { c.fillStyle = '#f3efe6'; c.fill(FP.all); }
       if (rasterOK) { c.imageSmoothingEnabled = true; drawLayer(rasterCanvas); }
+    }
+
+    // Calm water: one even blue laid over all water, so the sea floor still shows faintly but the color stays steady
+    if (state.calm > 0 && rasterOK && FP && state.src !== 'none') {
+      var waterP = new Path2D();
+      d3.geoPath(projection, waterP)({ type: 'Sphere' });
+      waterP.addPath(FP.all);
+      c.globalAlpha = state.calm; c.fillStyle = WATER_TONE[state.src] || '#2f5f8a';
+      c.fill(waterP, 'evenodd'); c.globalAlpha = 1;
     }
 
     if (state.grid) {
@@ -860,6 +878,14 @@
     TUR: 'Turkey',      // BGN conventional name for maps (official short form is Türkiye)
     SWZ: 'Eswatini',    // Natural Earth spells it "eSwatini"
     UKR: 'Ukraine'
+  };
+  // even water color for each relief source (a calm version of that source's own sea color)
+  var WATER_TONE = { physical: '#8db6d6', terrain: '#a4c3d8', bluemarble: '#1d3d63', relief: '#24527d' };
+  // country lettering choices
+  var LETTERING = {
+    classic: { font: '600 {s}px "Source Serif 4", Georgia, serif', color: '#3a2f27', halo: 'rgba(255,252,245,0.55)', big: 21, normal: 12.5, spacing: 1.5, bigSpacing: 3.6, size: 0.3 },
+    light:   { font: '400 {s}px Inter, "Helvetica Neue", Arial, sans-serif', color: '#3a332d', halo: 'rgba(255,252,245,0.55)', big: 20, normal: 12, spacing: 1.5, bigSpacing: 3.6, size: 0.3 },
+    bold:    { font: '600 {s}px Inter, "Helvetica Neue", Arial, sans-serif', color: '#2b2622', halo: 'rgba(255,252,245,0.62)', big: 30, normal: 17, spacing: 1.1, bigSpacing: 3.2, size: 0.42 }
   };
   var LABEL_STYLE = {
     country: { font: '600 {s}px Inter, "Helvetica Neue", Arial, sans-serif', color: '#2b2622', halo: 'rgba(255,252,245,0.62)', caps: true, minPx: 8, maxSpacing: 1.1 },
@@ -1028,8 +1054,9 @@
   function styleFor(it) {
     var s = LABEL_STYLE[it.kind === 'country' ? 'country' : it.kind];
     if (it.kind === 'country') {
-      return { font: s.font, color: s.color, halo: s.halo, caps: true, minPx: s.minPx,
-        maxPx: it.big ? 30 : 17, maxSpacing: it.big ? LABEL_STYLE.countryBig.maxSpacing : s.maxSpacing };
+      var lt = LETTERING[state.letter] || LETTERING.classic;
+      return { font: lt.font, color: lt.color, halo: lt.halo, caps: true, minPx: s.minPx, sizeF: lt.size,
+        maxPx: it.big ? lt.big : lt.normal, maxSpacing: it.big ? lt.bigSpacing : lt.spacing };
     }
     return s;
   }
@@ -1037,7 +1064,8 @@
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fontsReady = true; advCache = {}; requestDraw(true); });
 
   // Lay out one label: returns glyph placements or null if it doesn't fit/isn't visible
-  function layoutLabel(it, zEq, viewCenter) {
+  function layoutLabel(it, zEq, viewCenter, opt) {
+    opt = opt || {};
     var st = styleFor(it);
     // project the path
     var pts = [], visibleAny = false;
@@ -1072,16 +1100,16 @@
       var maxPx = st.maxPx || 30;
       // long, thin shapes (Chile, the Andes) may carry letters as tall as the shape is wide, like globes do
       var elong = Lp / Math.max(1, thickPx);
-      var baseF = it.kind === 'country' ? 0.42 : 0.5;
+      var baseF = st.sizeF || 0.5;
       var thickFactor = Math.max(baseF, Math.min(1.0, baseF + (elong - 2) * 0.2)); // smooth, so labels don't flicker while spinning
       var f = Math.min(maxPx, thickPx * thickFactor, (Lp * 0.85) / (sumAdv + 0.08 * (text.length - 1)));
       if (f < st.minPx) continue;
-      var target = Lp * (it.kind === 'ocean' ? 0.8 : 0.72);
+      var target = Lp * (opt.frac || (it.kind === 'ocean' ? 0.8 : 0.72));
       var spacing = text.length > 1 ? (target / f - sumAdv) / (text.length - 1) : 0;
       spacing = Math.max(0.06, Math.min(st.maxSpacing, spacing));
       var total = f * (sumAdv + spacing * (text.length - 1));
       if (total > Lp * 0.98) continue;
-      var start = (Lp - total) / 2, glyphs = [], pos = start;
+      var start = (Lp - total) / 2 + (opt.shift || 0) * (Lp - total), glyphs = [], pos = start;
       for (var g = 0; g < text.length; g++) {
         var w = adv[g] * f, at = pos + w / 2;
         var k = 1; while (k < cum.length - 1 && cum[k] < at) k++;
@@ -1096,6 +1124,33 @@
     return null;
   }
 
+  var WATER_TRIES = [];
+  [0.8, 0.62, 0.46, 0.32].forEach(function (fr) { [0, -0.25, 0.25, -0.45, 0.45].forEach(function (sh) { WATER_TRIES.push({ frac: fr, shift: sh }); }); });
+  // a small picture of where land is, to keep sea names off it
+  var maskCanvas = document.createElement('canvas'), MASK_S = 0.25;
+  function landMask() {
+    if (!FP) return null;
+    var mw = Math.max(1, Math.round(W * MASK_S)), mh = Math.max(1, Math.round(H * MASK_S));
+    if (maskCanvas.width !== mw || maskCanvas.height !== mh) { maskCanvas.width = mw; maskCanvas.height = mh; }
+    var mc = maskCanvas.getContext('2d', { willReadFrequently: true });
+    mc.setTransform(1, 0, 0, 1, 0, 0); mc.clearRect(0, 0, mw, mh);
+    mc.setTransform(MASK_S, 0, 0, MASK_S, 0, 0); mc.fillStyle = '#000'; mc.fill(FP.all);
+    return { w: mw, h: mh, d: mc.getImageData(0, 0, mw, mh).data };
+  }
+  function landAt(m, x, y) {
+    var ix = Math.round(x * MASK_S), iy = Math.round(y * MASK_S);
+    if (ix < 0 || iy < 0 || ix >= m.w || iy >= m.h) return false;
+    return m.d[(iy * m.w + ix) * 4 + 3] > 100;
+  }
+  function onLand(L, m) {
+    for (var g = 0; g < L.glyphs.length; g++) {
+      var gl = L.glyphs[g], ca = Math.cos(gl.a), sa = Math.sin(gl.a), h = L.f * 0.35;
+      if (landAt(m, gl.x, gl.y) || landAt(m, gl.x + ca * h, gl.y + sa * h) || landAt(m, gl.x - ca * h, gl.y - sa * h) ||
+          landAt(m, gl.x - sa * h, gl.y + ca * h) || landAt(m, gl.x + sa * h, gl.y - ca * h)) return true;
+    }
+    return false;
+  }
+  var warpNow = false;
   function drawLabels(c) {
     if (!labelItems.length) return;
     var zEq = Math.log2(2 * Math.PI * projection.scale() / 256) + 1.6; // web-map-equivalent zoom
@@ -1112,8 +1167,21 @@
       }
       return false;
     }
+    var mask = (!interacting && !warpNow) ? landMask() : null;
     cands.forEach(function (it) {
-      var L = layoutLabel(it, zEq, viewCenter); if (!L) return;
+      var L;
+      if (it.kind === 'ocean' || it.kind === 'sea') {
+        // water names must stay on water: try tighter letter spacing and sliding along the curve
+        if (mask) {
+          it._var = 'none';
+          for (var vi = 0; vi < WATER_TRIES.length && it._var === 'none'; vi++) {
+            var Lt = layoutLabel(it, zEq, viewCenter, WATER_TRIES[vi]);
+            if (Lt && !onLand(Lt, mask)) { L = Lt; it._var = WATER_TRIES[vi]; }
+          }
+        } else if (it._var === 'none') return;
+        else L = layoutLabel(it, zEq, viewCenter, it._var);
+      } else L = layoutLabel(it, zEq, viewCenter);
+      if (!L) return;
       for (var g = 0; g < L.glyphs.length; g++) if (hits(L.glyphs[g])) return;
       L.glyphs.forEach(function (gl) { var key = Math.floor(gl.x / CELL) + ',' + Math.floor(gl.y / CELL); (grid[key] = grid[key] || []).push(gl); });
       placed.push(L); kept[it.id] = true;
@@ -1279,7 +1347,7 @@
   function syncButtons() {
     function mark(attr, val) { document.querySelectorAll('[' + attr + ']').forEach(function (b) { b.classList.toggle('active', b.getAttribute(attr) === String(val)); }); }
     mark('data-proj', state.proj); mark('data-src', state.src); mark('data-pal', state.palette);
-    mark('data-blend', state.blend); mark('data-style', state.style);
+    mark('data-blend', state.blend); mark('data-style', state.style); mark('data-letter', state.letter);
     document.querySelectorAll('[data-center]').forEach(function (b) { b.classList.remove('active'); });
     document.getElementById('grid-btn').classList.toggle('active', state.grid);
     document.getElementById('labels-btn').classList.toggle('active', state.labels);
@@ -1304,6 +1372,7 @@
   on('[data-style]', function (b) { state.style = b.dataset.style; syncButtons(); requestDraw(true); });
   on('#shade-btn', function () { state.shade = !state.shade; syncButtons(); useSources(); });
   on('#grid-btn', function () { state.grid = !state.grid; syncButtons(); requestDraw(true); });
+  on('[data-letter]', function (b) { state.letter = b.dataset.letter; advCache = {}; syncButtons(); requestDraw(true); });
   on('#labels-btn', function () { state.labels = !state.labels; syncButtons(); requestDraw(true); });
   on('[data-center]', function (b) {
     stopMomentum(); state.lon = Number(b.dataset.center);
@@ -1329,6 +1398,7 @@
     });
   }
   heavySlider('gamma', 'gamma-val', function (v) { return (v / 100).toFixed(2); }, function (v) { state.gamma = v / 100; });
+  slider('calm', 'calm-val', function (v) { return v + '%'; }, function (v) { state.calm = v / 100; });
   heavySlider('even', 'even-val', function (v) { return v + '%'; }, function (v) { state.even = v / 100; });
 
   document.getElementById('toggle-panel').addEventListener('click', function () {
