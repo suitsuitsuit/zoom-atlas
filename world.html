@@ -73,7 +73,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 19</div>
+<div class="tag">World Test 20</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -938,7 +938,7 @@
   // 2 big (Algeria, Libya, Sudan, Egypt, Niger, Chad, Mali, Iran, Mongolia, Mexico...), 3 medium, 4 small
   function sizeClass(area) { return area > 0.15 ? 0 : area > 0.065 ? 1 : area > 0.02 ? 2 : area > 0.006 ? 3 : 4; }
   var CLASS_PX = [14, 11.5, 9.8, 8.6, 7.6];          // letter size at the full-world view; grows gently as you zoom in
-  var CLASS_SPACING = [0.55, 0.3, 0.16, 0.08, 0.04];  // most extra letter spacing allowed, in letter widths
+  var CLASS_SPACING = [0.42, 0.22, 0.12, 0.06, 0.03];  // most extra letter spacing allowed, in letter widths
   // even water color for each relief source (a calm version of that source's own sea color)
   var WATER_TONE = { physical: '#8db6d6', terrain: '#a4c3d8', bluemarble: '#1d3d63', relief: '#24527d' };
   // country lettering choices
@@ -1121,9 +1121,13 @@
       if (gFlat) variants.push({ path: gFlat.path, widthDeg: gFlat.width, maxAng: STEEP, flat: true, center: gFlat.center });
       // along the axis: up to 60 degrees for elongated shapes (Mexico, Argentina), any angle for true ribbons (Chile)
       if (gAxis) { var el = gAxis.length / Math.max(1e-6, gAxis.width); if (el > 1.8) variants.push({ path: gAxis.path, widthDeg: gAxis.width, maxAng: el > 3.4 ? 2 : el > 2.6 ? 60 * Math.PI / 180 : 45 * Math.PI / 180 }); }
-      var cls = sizeClass(part.area);
+      // island countries are named across their islands, over the water between them
+      var arch = archipelagoOf(f.geometry, code, part);
+      if (arch) anc = interiorAnchors(arch.hull, 9);
+      var cls = sizeClass(arch ? arch.total : part.area);
       var elx = gAxis ? gAxis.length / Math.max(1e-6, gAxis.width) : 1;
-      var item = { id: 'c:' + code, kind: 'country', cls: cls, cls0: cls, area: part.area, fi: fi, el: elx, anchors: anc.anchors, cent: anc.cent,
+      var item = { id: 'c:' + code, kind: 'country', cls: cls, cls0: cls, area: arch ? arch.total : part.area, fi: fi, el: elx, anchors: anc.anchors, cent: anc.cent,
+        hull: arch ? arch.hull : null, axis: gAxis && elx > 1.8 && !arch ? gAxis.path : null,
         m: p._m, ice: !!p._ice, names: names, variants: variants,
         path: (gFlat || gAxis).path, widthDeg: (gFlat || gAxis).width,
         minZ: cls <= 3 ? -1 : (Number(p.MIN_LABEL || p.min_label) || (Number(p.LABELRANK) || 5) - 1),
@@ -1172,6 +1176,7 @@
         if (!kind) return;
         var part = largestPart(f.geometry); if (!part) return;
         var g = labelGeometry(part.ring, 'axis'); if (!g) return;
+        if (/^sahara$/i.test(name)) g = { path: d3.range(0, 11).map(function (k) { return [-2 + k * 2.6, 21.5]; }), width: 8 };   // open desert, south of the Algeria and Libya names
         var sr = Number(p.scalerank || p.SCALERANK); if (!(sr >= 0)) sr = 3;
         labelItems.push({ id: 'r:' + name, kind: kind, names: [name], path: g.path, widthDeg: g.width,
           minZ: sr + (kind === 'desert' ? 1.6 : 0.6), prio: 200 + sr * 10 });
@@ -1196,13 +1201,13 @@
       var lt = LETTERING[state.letter] || LETTERING.condensed;
       // text in a deep shade of the country's own color reads as part of the map, like hand lettering
       var col = lt.tone && state.opacity > 0.15 ? (it.ice && state.iceWhite ? '#34424e' : darkOf(PALETTES[state.palette][it.m] || '#888888')) : (lt.color || '#2b2622');
-      return { font: lt.font, color: col, halo: lt.halo, caps: !(lt.sc && state.smallCaps), faux: lt.faux && state.smallCaps ? lt.faux : 0, minPx: 7.5, scale: lt.scale };
+      return { font: lt.font, color: col, halo: lt.halo, caps: !(lt.sc && state.smallCaps), faux: lt.faux && state.smallCaps ? lt.faux : 0, minPx: 7, scale: lt.scale };
     }
     var ital = state.italic === 'alegreya' ? s.font.replace('"Source Serif 4"', 'Alegreya') : s.font;
     if (it.kind === 'ocean' || it.kind === 'sea') {
       // pale letters on dark water, deep blue letters on light water
       var dark = state.src === 'relief' || state.src === 'bluemarble';
-      return Object.assign({}, s, { font: ital, color: dark ? 'rgba(214,231,246,0.92)' : '#2c5d87' });
+      return Object.assign({}, s, { font: it.kind === 'sea' ? ital.replace('italic 400', 'italic 500') : ital, color: dark ? 'rgba(220,235,248,0.95)' : (it.kind === 'sea' ? '#1d4a74' : '#245582') });
     }
     return ital === s.font ? s : Object.assign({}, s, { font: ital });
   }
@@ -1273,6 +1278,25 @@
       if (pointInRing(x, y, xs, ys)) out.push(toLL(x, y));
     }
     return { anchors: out, cent: toLL(cx, cy) };
+  }
+  var ARCHIPELAGOS = { IDN: 1, PHL: 1, JPN: 1, NZL: 1, MYS: 1, FJI: 1, SLB: 1, VUT: 1, BHS: 1, CPV: 1, MDV: 1 };
+  function archipelagoOf(geom, code, part) {
+    if (!geom || geom.type !== 'MultiPolygon') return null;
+    var total = 0, pts = [];
+    geom.coordinates.forEach(function (rings) {
+      var a = d3.geoArea({ type: 'Polygon', coordinates: rings }); if (a > 2 * Math.PI) a = 4 * Math.PI - a; total += a;
+    });
+    if (!ARCHIPELAGOS[code] && !(geom.coordinates.length >= 4 && part.area / total < 0.6)) return null;
+    var lon0 = part.ring[0][0];
+    geom.coordinates.forEach(function (rings) {
+      var a = d3.geoArea({ type: 'Polygon', coordinates: rings }); if (a > 2 * Math.PI) a = 4 * Math.PI - a;
+      if (a < total * 0.01) return;   // ignore specks far away
+      var r = rings[0], st = Math.max(1, Math.floor(r.length / 60));
+      for (var i = 0; i < r.length; i += st) { var L = r[i][0]; while (L - lon0 > 180) L -= 360; while (L - lon0 < -180) L += 360; pts.push([L, r[i][1]]); }
+    });
+    var hull = d3.polygonHull(pts); if (!hull) return null;
+    hull.push(hull[0]);
+    return { hull: hull, total: total };
   }
   // which countries touch: they share border points in the data
   function neighborsOf(gj) {
@@ -1381,20 +1405,22 @@
   function blocksFor(it, st, zs) {
     var list = [];
     if (it.kind === 'country') {
-      var SIZES = it.cls <= 1 ? [1, 0.88, 0.78] : [1, 0.88], spc = CLASS_SPACING[it.cls] * 0.85;
-      it.names.forEach(function (nm) { [false, true].forEach(function (two) { SIZES.forEach(function (k) {
-        var f = CLASS_PX[it.cls] * zs * k; if (f < st.minPx) return;
-        var B = makeBlock(st, nm, f, spc, two); if (B) list.push(B);
-      }); }); });
+      var SIZES = [1, 0.88, 0.78], spc = CLASS_SPACING[it.cls];
+      it.names.forEach(function (nm) {
+        SIZES.forEach(function (k) { var f = CLASS_PX[it.cls] * zs * k; if (f < st.minPx) return; var B = makeBlock(st, nm, f, spc, false); if (B) list.push(B); });
+      });
+      // two lines only as a last resort, and never for the giants or large countries
+      if (it.cls >= 2) it.names.forEach(function (nm) {
+        [1, 0.88].forEach(function (k) { var f = CLASS_PX[it.cls] * zs * k; if (f < st.minPx) return; var B = makeBlock(st, nm, f, spc, true); if (B) list.push(B); });
+      });
     } else {
-      // same kind, same size and spacing: every ocean alike, every sea and gulf alike
-      var ocean = it.kind === 'ocean', narrow = /strait|channel|sound/.test(it.sub || '');
-      var f0 = (ocean ? 15 : narrow ? 8.8 : 10) * zs, spc0 = ocean ? 0.32 : 0.06;
-      [[1, 1], [1, 0.55], [0.9, 0.55]].forEach(function (v) {
-        var f = f0 * v[0]; if (f < (st.minPx || 7)) return;
+      // same kind, same size and spacing: every ocean alike, every sea and gulf alike; one line
+      var ocean = it.kind === 'ocean', narrow = /strait|channel|sound|passage/.test(it.sub || '');
+      var f0 = (ocean ? 15 : narrow ? 9.5 : 11) * zs, spc0 = ocean ? 0.32 : 0.06;
+      [[1, 1], [1, 0.55], [0.88, 0.55], [0.78, 0.4]].forEach(function (v) {
+        var f = f0 * v[0]; if (f < 7.5) return;
         var B = makeBlock(st, it.names[0], f, spc0 * v[1], false); if (B) list.push(B);
       });
-      if (!ocean) { var B2 = makeBlock(st, it.names[0], f0 * 0.9, 0.04, true); if (B2) list.push(B2); }
     }
     return list;
   }
@@ -1402,68 +1428,134 @@
   // tilt steps in degrees, tried in order: level first, and only as much tilt as the shape needs
   function tiltSteps(it) {
     if (it.kind === 'ocean') return [0];
-    var max = it.kind === 'country' ? (it.el > 3.4 ? 90 : it.el > 2.6 ? 55 : it.el > 1.8 ? 35 : 20) : (/strait|channel|sound/.test(it.sub || '') ? 90 : 45);
+    var max = it.kind === 'country' ? (it.hull ? 10 : it.el > 3.4 ? 90 : it.el > 2.6 ? 45 : it.el > 1.8 ? 35 : 20) : (/strait|channel|sound|passage/.test(it.sub || '') ? 90 : 40);
     return [0, 10, 20, 30, 40, 55, 70, 90].filter(function (d) { return d <= max; });
   }
   // place one label: try spots and angles, keep the one with the most even room around it
+  // Hand-placed spots for a few headline names, in map terms (degrees), so they hold through spinning and zooming.
+  // a: [longitude, latitude] of the name's middle; tilt: degrees from the parallel (+ = rising to the east)
+  var OVERRIDES = {
+    'm:North Atlantic Ocean': { a: [-42, 31], tilt: 0 },
+    'm:South Atlantic Ocean': { a: [-17, -24], tilt: 0 },
+    'm:North Pacific Ocean': { a: [-150, 28], tilt: 0 },
+    'm:South Pacific Ocean': { a: [-125, -28], tilt: 0 },
+    'm:Indian Ocean': { a: [80, -24], tilt: 0 },
+    'c:CAN': { a: [-102, 59], tilt: 0 },
+    'c:RUS': { a: [97, 62], tilt: 0 },
+    'c:USA': { a: [-99, 39.5], tilt: 0 },
+    'c:MEX': { a: [-102.5, 23.5], tilt: -32 },
+    'c:IDN': { a: [116, -2.5], tilt: 0 },
+    'c:CHL': { a: [-71, -32], tilt: 88 }
+  };
+  function shapeTest(it, own, hullPts) {
+    // where letters may sit: inside the country; island countries also over water inside their island group
+    return function (gi, x, y) {
+      if (gi < 0) return false;
+      var id = M.ids[gi];
+      if (id === own) return true;
+      return !!hullPts && (id === 1 || id === -1) && pointInRing(x, y, hullPts.xs, hullPts.ys);
+    };
+  }
+  function parallelAngle(a) {
+    var p1 = projection([a[0] - 0.5, a[1]]), p2 = projection([a[0] + 0.5, a[1]]);
+    return (p1 && p2) ? Math.atan2(p2[1] - p1[1], p2[0] - p1[0]) : 0;
+  }
+  function rel(x) { x = ((x % Math.PI) + Math.PI) % Math.PI; return Math.min(x, Math.PI - x); }
   function engineLayout(it, st, zs, viewCenter, free) {
     var own = it.kind === 'country' ? it.fi + 2 : 1;
     var blocks = blocksFor(it, st, zs);
+    function pathFor(ch, B) {
+      if (ch.axis) return projectPath(it.axis, viewCenter);
+      var p = projection(ch.a), pb = projection([ch.a[0], ch.a[1] + 0.5]);
+      var ppd = p && pb ? Math.hypot(pb[0] - p[0], pb[1] - p[1]) * 2 : 1;
+      return projectPath(linePath(ch.a, ch.th, (B.width / 2) / Math.max(0.2, ppd) * 1.5 + 0.3), viewCenter);
+    }
+    function visible(a) { return !(state.proj === 'ortho' && d3.geoDistance(a, viewCenter) > Math.PI / 2 - 0.1); }
     if (!M) {   // moving: rebuild the arrangement chosen at the last stop
       var ch = it._choice; if (!ch) return null;
       var Bm = blocks[ch.bi]; if (!Bm) return null;
-      if (state.proj === 'ortho' && d3.geoDistance(ch.a, viewCenter) > Math.PI / 2 - 0.1) return null;
-      var pm = projection(ch.a); if (!pm || !isFinite(pm[0])) return null;
-      var Pm = screenPath(pm, ch.ang, Bm.width / 2 + 2);
+      if (!ch.axis && !visible(ch.a)) return null;
+      var Pm = pathFor(ch, Bm); if (!Pm || Pm.Lp < Bm.width) return null;
       return { it: it, st: st, f: Bm.f, glyphs: blockGlyphs(Bm, Pm) };
     }
-    var pad = it.kind === 'country' ? 0.14 : it.kind === 'ocean' ? 0.6 : 0.35;
-    // spots: projected, inside the shape on screen, with the most room
-    var spots = [], cpt = it.cent ? projection(it.cent) : null;
+    var pad = it.kind === 'country' ? (it.cls <= 1 ? 0.14 : it.cls === 2 ? 0.08 : 0.03) : it.kind === 'ocean' ? 0.6 : 0.3;
+    var hullPts = null;
+    if (it.hull) {
+      var hx = [], hy = [];
+      for (var h = 0; h < it.hull.length; h++) { var hp = projection(it.hull[h]); if (!hp) { hx = null; break; } hx.push(hp[0]); hy.push(hp[1]); }
+      if (hx) hullPts = { xs: hx, ys: hy };
+    }
+    var allowed = shapeTest(it, own, hullPts);
+    // check one arrangement; returns its score, or null if it does not fit
+    function evaluate(B, P, strict) {
+      if (!P || P.Lp < B.width) return null;
+      for (var k = 1; k < P.pts.length; k++) {
+        var sa = Math.atan2(P.pts[k][1] - P.pts[k - 1][1], P.pts[k][0] - P.pts[k - 1][0]);
+        if (Math.abs(((sa - P.ang) + 3 * Math.PI) % (2 * Math.PI) - Math.PI) > 0.6) return null;   // no sharp bends or flips
+      }
+      var gl = blockGlyphs(B, P), minC = Infinity;
+      for (var g = 0; g < gl.length; g++) {
+        var gi = midx(gl[g].x, gl[g].y);
+        if (!allowed(gi, gl[g].x, gl[g].y)) return null;
+        if (M.ids[gi] === own) { var cl = M.dt[gi] / ID_S - B.f * 0.38 * (gl[g].s || 1); if (cl < minC) minC = cl; }
+      }
+      if (strict && !hullPts && minC < pad * B.f) return null;
+      if (hullPts) return { gl: gl, score: 0 };
+      var mx = d3.mean(gl, function (q) { return q.x; }), my = d3.mean(gl, function (q) { return q.y; }), an = P.ang;
+      var up = rayTo(mx, my, Math.sin(an), -Math.cos(an), own), dn = rayTo(mx, my, -Math.sin(an), Math.cos(an), own);
+      var g0 = gl[0], g1 = gl[B.lines[0].text.length - 1];
+      var lf = rayTo(g0.x, g0.y, -Math.cos(an), -Math.sin(an), own), rt = rayTo(g1.x, g1.y, Math.cos(an), Math.sin(an), own);
+      var vb = Math.abs(up - dn) / (up + dn), hb = Math.abs(lf - rt) / (lf + rt);
+      var cpt = it.cent && it.kind === 'country' ? projection(it.cent) : null;
+      var cd = cpt ? Math.hypot(mx - cpt[0], my - cpt[1]) / (B.width + 20) : 0;
+      return { gl: gl, score: Math.min(minC / B.f, 1) - 1.4 * vb - (it.kind === 'ocean' ? 0.2 : 0.7) * hb - 0.35 * cd };
+    }
+    // 1. a hand-placed spot, if there is one and it fits on the map
+    var ov = OVERRIDES[it.id];
+    if (ov && visible(ov.a)) {
+      for (var ob = 0; ob < blocks.length; ob++) {
+        var och = { bi: ob, a: ov.a, th: ov.tilt * DEG }, oE = evaluate(blocks[ob], pathFor(och, blocks[ob]), false);
+        if (oE && (!free || free(oE.gl))) { it._choice = och; return { it: it, st: st, f: blocks[ob].f, glyphs: oE.gl }; }
+      }
+    }
+    // 2. the rules: spots inside the shape with the most room
+    var spots = [];
     for (var i = 0; i < it.anchors.length; i++) {
-      var a = it.anchors[i], p = projection(a);
-      if (!p || !isFinite(p[0])) continue;
-      if (state.proj === 'ortho' && d3.geoDistance(a, viewCenter) > Math.PI / 2 - 0.1) continue;
-      var j = midx(p[0], p[1]); if (j < 0 || M.ids[j] !== own) continue;
-      spots.push({ a: a, p: p, room: M.dt[j] / ID_S });
+      var a = it.anchors[i]; if (!visible(a)) continue;
+      var p = projection(a); if (!p || !isFinite(p[0])) continue;
+      var j = midx(p[0], p[1]); if (!allowed(j, p[0], p[1])) continue;
+      spots.push({ a: a, p: p, room: M.ids[j] === own ? M.dt[j] / ID_S : 30 });
     }
     if (!spots.length) { it._choice = null; return null; }
     spots.sort(function (x, y) { return y.room - x.room; });
-    var keep = spots.slice(0, 6);
-    if (cpt) {   // also the spot nearest the middle of the shape, if it has reasonable room
+    var keep = spots.slice(0, 6), cpt0 = it.cent ? projection(it.cent) : null;
+    if (cpt0) {
       var near = spots.filter(function (q) { return q.room > spots[0].room * 0.5; })
-        .sort(function (x, y) { return Math.hypot(x.p[0] - cpt[0], x.p[1] - cpt[1]) - Math.hypot(y.p[0] - cpt[0], y.p[1] - cpt[1]); })[0];
+        .sort(function (x, y) { return Math.hypot(x.p[0] - cpt0[0], x.p[1] - cpt0[1]) - Math.hypot(y.p[0] - cpt0[0], y.p[1] - cpt0[1]); })[0];
       if (near && keep.indexOf(near) < 0) keep.push(near);
     }
+    // elongated countries may follow a gentle curve along their own axis; how far it tilts from the parallels
+    var axisTilt = null;
+    if (it.axis) {
+      var PA = projectPath(it.axis, viewCenter);
+      if (PA) { var mid = it.axis[Math.floor(it.axis.length / 2)]; axisTilt = rel(PA.ang - parallelAngle(mid)) / DEG; }
+    }
     var steps = tiltSteps(it);
-    // outer loop: tilt. A level name at a smaller size or on two lines beats a tilted one.
+    // outer loop: tilt from the parallel. Following the parallel at a smaller size beats tilting.
     for (var ti = 0; ti < steps.length; ti++) {
-      // steep names always read upward (bottom to top); falling more than 60 degrees would read top to bottom
-      var angs = steps[ti] === 0 ? [0] : steps[ti] > 60 ? [-steps[ti] * DEG] : [-steps[ti] * DEG, steps[ti] * DEG];
+      var tilt = steps[ti], prev = ti ? steps[ti - 1] : -1;
       for (var bi = 0; bi < blocks.length; bi++) {
         var B = blocks[bi], need = B.height / 2 + pad * B.f, cands = [];
-        if (keep[0].room < need) continue;
+        if (axisTilt !== null && axisTilt > prev && axisTilt <= tilt) {
+          var ach = { bi: bi, axis: true }, aE = evaluate(B, pathFor(ach, B), true);
+          if (aE) cands.push({ score: aE.score + 0.2, gl: aE.gl, ch: ach });
+        }
+        var ths = tilt === 0 ? [0] : [tilt * DEG, -tilt * DEG];
         for (var si = 0; si < keep.length; si++) {
-          var S = keep[si]; if (S.room < need) continue;
-          for (var ai = 0; ai < angs.length; ai++) {
-            var P = screenPath(S.p, angs[ai], B.width / 2 + 2);
-            var gl = blockGlyphs(B, P), minC = Infinity, ok = true;
-            for (var g = 0; g < gl.length; g++) {
-              var gi = midx(gl[g].x, gl[g].y);
-              if (gi < 0 || M.ids[gi] !== own) { ok = false; break; }
-              var cl = M.dt[gi] / ID_S - B.f * 0.42 * (gl[g].s || 1);
-              if (cl < minC) minC = cl;
-            }
-            if (!ok || minC < pad * B.f) continue;
-            // balance: as much room above as below, and left as right; near the middle of the shape
-            var mx = d3.mean(gl, function (q) { return q.x; }), my = d3.mean(gl, function (q) { return q.y; }), an = P.ang;
-            var up = rayTo(mx, my, Math.sin(an), -Math.cos(an), own), dn = rayTo(mx, my, -Math.sin(an), Math.cos(an), own);
-            var g0 = gl[0], g1 = gl[B.lines[0].text.length - 1];
-            var lf = rayTo(g0.x, g0.y, -Math.cos(an), -Math.sin(an), own), rt = rayTo(g1.x, g1.y, Math.cos(an), Math.sin(an), own);
-            var vb = Math.abs(up - dn) / (up + dn), hb = Math.abs(lf - rt) / (lf + rt);
-            var cd = cpt && it.kind === 'country' ? Math.hypot(mx - cpt[0], my - cpt[1]) / (B.width + 20) : 0;
-            var score = Math.min(minC / B.f, 1) - 1.4 * vb - (it.kind === 'ocean' ? 0.2 : 0.7) * hb - 0.35 * cd;
-            cands.push({ score: score, gl: gl, ch: { bi: bi, a: S.a, ang: angs[ai] } });
+          var S = keep[si]; if (!hullPts && S.room < need) continue;
+          for (var ai = 0; ai < ths.length; ai++) {
+            var c0 = { bi: bi, a: S.a, th: ths[ai] }, E = evaluate(B, pathFor(c0, B), true);
+            if (E) cands.push({ score: E.score, gl: E.gl, ch: c0 });
           }
         }
         cands.sort(function (x, y) { return y.score - x.score; });
