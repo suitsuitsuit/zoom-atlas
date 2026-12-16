@@ -70,7 +70,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 13</div>
+<div class="tag">World Test 14</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -916,9 +916,11 @@
     LUX: 'Lux.', CHL: 'Chile', PER: 'Peru', OMN: 'Oman', QAT: 'Qatar', NPL: 'Nepal', LAO: 'Laos', TWN: 'Taiwan'
   };
   // size classes: 0 = the giants, 1 = large, 2 = medium, 3 = small (by area of the main landmass, in steradians)
-  function sizeClass(area) { return area > 0.15 ? 0 : area > 0.035 ? 1 : area > 0.008 ? 2 : 3; }
-  var CLASS_PX = [19, 13.5, 10.5, 8.6];         // letter size at the full-world view; grows gently as you zoom in
-  var CLASS_SPACING = [0.75, 0.38, 0.16, 0.06]; // most extra letter spacing allowed, in letter widths
+  // 0 giants (Russia, Canada, U.S., China, Brazil, Australia), 1 large (India, Argentina, Kazakhstan),
+  // 2 big (Algeria, Libya, Sudan, Egypt, Niger, Chad, Mali, Iran, Mongolia, Mexico...), 3 medium, 4 small
+  function sizeClass(area) { return area > 0.15 ? 0 : area > 0.065 ? 1 : area > 0.02 ? 2 : area > 0.006 ? 3 : 4; }
+  var CLASS_PX = [15.5, 12.5, 10.5, 9, 7.8];          // letter size at the full-world view; grows gently as you zoom in
+  var CLASS_SPACING = [0.55, 0.3, 0.16, 0.08, 0.04];  // most extra letter spacing allowed, in letter widths
   // even water color for each relief source (a calm version of that source's own sea color)
   var WATER_TONE = { physical: '#8db6d6', terrain: '#a4c3d8', bluemarble: '#1d3d63', relief: '#24527d' };
   // country lettering choices
@@ -1028,24 +1030,59 @@
     return { path: path, width: d3.median(sl, function (d) { return d.w; }), length: len };
   }
 
+  // Best level line for a name: the long east-west run through the shape with the most room above and below
+  function flatGeometry(ring) {
+    var step = Math.max(1, Math.floor(ring.length / 260)), pts = [];
+    for (var i = 0; i < ring.length; i += step) pts.push(ring[i]);
+    var lon0 = pts[0][0];
+    for (var k = 0; k < pts.length; k++) { var L = pts[k][0]; while (L - lon0 > 180) L -= 360; while (L - lon0 < -180) L += 360; pts[k] = [L, pts[k][1]]; }
+    var latC = d3.mean(pts, function (p) { return p[1]; }), lonC = d3.mean(pts, function (p) { return p[0]; });
+    var cl = Math.cos(latC * Math.PI / 180) || 0.01;
+    var xs = pts.map(function (p) { return (p[0] - lonC) * cl; }), ys = pts.map(function (p) { return p[1] - latC; });
+    var n = xs.length, x0 = d3.min(xs), x1 = d3.max(xs), y0 = d3.min(ys), y1 = d3.max(ys);
+    function cutsAtY(y) { var c = []; for (var e = 0, f = n - 1; e < n; f = e++) if ((ys[e] - y) * (ys[f] - y) < 0) c.push(xs[f] + (y - ys[f]) * (xs[e] - xs[f]) / (ys[e] - ys[f])); return c.sort(function (a, b) { return a - b; }); }
+    function cutsAtX(x) { var c = []; for (var e = 0, f = n - 1; e < n; f = e++) if ((xs[e] - x) * (xs[f] - x) < 0) c.push(ys[f] + (x - xs[f]) * (ys[e] - ys[f]) / (xs[e] - xs[f])); return c.sort(function (a, b) { return a - b; }); }
+    var best = null, ROWS = 40;
+    for (var r = 0; r < ROWS; r++) {
+      var y = y0 + (y1 - y0) * (r + 0.5) / ROWS, cx = cutsAtY(y);
+      for (var q = 0; q + 1 < cx.length; q += 2) {
+        var xa = cx[q], xb = cx[q + 1], len = xb - xa;
+        if (len < (x1 - x0) * 0.12) continue;
+        var hmin = Infinity;
+        for (var sI = 0; sI < 9; sI++) {
+          var x = xa + len * (0.12 + 0.76 * sI / 8), cy = cutsAtX(x), h = 0;
+          for (var t = 0; t + 1 < cy.length; t += 2) if (cy[t] <= y && y <= cy[t + 1]) { h = Math.min(y - cy[t], cy[t + 1] - y); break; }
+          hmin = Math.min(hmin, h);
+        }
+        if (!(hmin > 0)) continue;
+        var score = Math.pow(len, 0.85) * hmin;
+        if (!best || score > best.score) best = { score: score, xa: xa, xb: xb, y: y, h: hmin, len: len };
+      }
+    }
+    if (!best) return null;
+    var path = [];
+    for (var t2 = 0; t2 <= 20; t2++) { var X = best.xa + best.len * t2 / 20; path.push([lonC + X / cl, latC + best.y]); }
+    return { path: path, width: best.h * 2, length: best.len };
+  }
+
   function buildCountryLabels(gj) {
     labelItems = labelItems.filter(function (it) { return it.kind !== 'country'; });
     gj.features.forEach(function (f) {
       var p = f.properties || {}, part = f.geometry && largestPart(f.geometry);
       if (!part) return;
-      var gAxis = labelGeometry(part.ring, 'axis'), gFlat = labelGeometry(part.ring, 'parallel');
+      var gAxis = labelGeometry(part.ring, 'axis'), gFlat = flatGeometry(part.ring);
       if (!gAxis && !gFlat) return;
       var code = p.ADM0_A3 || p.adm0_a3 || p.ISO_A3;
       var en = p.NAME_EN || p.NAME || p.ADMIN;
       var name = NAME_OVERRIDES[code] || (en && en.length <= 16 ? en : (p.NAME || en));
+      // full names only: if a name cannot fit well at this zoom, it waits for a closer zoom (no abbreviations)
       var names = [name];
-      if (p.NAME && p.NAME !== name && p.NAME.length < name.length && !NAME_OVERRIDES[code]) names.push(p.NAME);
-      var ab = ABBR[code] || (p.ABBREV && p.ABBREV.length < name.length ? p.ABBREV : null);
-      if (ab && ab !== name) names.push(ab);
+      if (p.NAME && p.NAME !== name && p.NAME.length < name.length && !NAME_OVERRIDES[code] && p.NAME.indexOf('.') < 0) names.push(p.NAME);
       // where the name may go: level first (along the parallel), then along the country's own axis
       var variants = [];
-      if (gFlat) variants.push({ path: gFlat.path, widthDeg: gFlat.width, steepOK: false });
-      if (gAxis) variants.push({ path: gAxis.path, widthDeg: gAxis.width, steepOK: gAxis.length / Math.max(1e-6, gAxis.width) > 3.2 });
+      if (gFlat) variants.push({ path: gFlat.path, widthDeg: gFlat.width, maxAng: STEEP, flat: true });
+      // along the axis: up to 60 degrees for elongated shapes (Mexico, Argentina), any angle for true ribbons (Chile)
+      if (gAxis) { var el = gAxis.length / Math.max(1e-6, gAxis.width); if (el > 1.8) variants.push({ path: gAxis.path, widthDeg: gAxis.width, maxAng: el > 3.4 ? 2 : 60 * Math.PI / 180 }); }
       var cls = sizeClass(part.area);
       labelItems.push({ id: 'c:' + code, kind: 'country', cls: cls, m: p._m, ice: !!p._ice, names: names, variants: variants,
         path: (gFlat || gAxis).path, widthDeg: (gFlat || gAxis).width,
@@ -1071,7 +1108,7 @@
         var g = labelGeometry(part.ring, isOcean ? 'parallel' : 'axis'); if (!g) return;
         var sr = Number(p.scalerank || p.SCALERANK); if (!(sr >= 0)) sr = isOcean ? 0 : 3;
         labelItems.push({ id: 'm:' + name, kind: isOcean ? 'ocean' : 'sea', names: [name], path: g.path, widthDeg: g.width,
-          minZ: isOcean ? -1 : sr - 0.5, prio: isOcean ? sr : 100 + sr * 10 });
+          minZ: isOcean ? -1 : sr + 0.4, prio: isOcean ? sr : 100 + sr * 10 });
       });
       keptIds = null; requestDraw(true);
     }).catch(function () {});
@@ -1157,34 +1194,65 @@
   }
   // Country names: fixed size classes, level or gently curved first, steep only for ribbon-shaped countries
   var STEEP = 35 * Math.PI / 180;
-  function layoutCountry(it, zEq, viewCenter) {
+  function splitTwo(name) {
+    var sp = [], i; for (i = 0; i < name.length; i++) if (name[i] === ' ') sp.push(i);
+    if (!sp.length) return null;
+    var mid = name.length / 2, b = sp.reduce(function (a, c) { return Math.abs(c - mid) < Math.abs(a - mid) ? c : a; });
+    return [name.slice(0, b), name.slice(b + 1)];
+  }
+  // one attempt: name n, size step sz, path variant vi, one or two lines
+  function tryCountry(it, st, zs, ch, viewCenter, mask) {
+    var V = it.variants[ch.vi]; if (!V) return null;
+    var P = projectPath(V.path, viewCenter); if (!P) return null;
+    if (Math.abs(P.ang) > V.maxAng) return null;
+    var SIZES = it.cls <= 1 ? [1, 0.88, 0.78] : [1, 0.88];
+    var f = CLASS_PX[it.cls] * zs * SIZES[ch.sz];
+    if (f < st.minPx) return null;
+    var mid = V.path[Math.floor(V.path.length / 2)];
+    var pa = projection(mid), pb = projection([mid[0], mid[1] + 1]);
+    var thickPx = V.widthDeg * ((pa && pb) ? Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) : 1);
+    var name = it.names[ch.n].toUpperCase();
+    var lines = ch.two ? splitTwo(name) : [name];
+    if (!lines) return null;
+    // room above and below: letters (and the gap between lines) may use about 60% of the shape's height
+    var block = f * (lines.length === 2 ? 2.15 : 1);
+    if (block > thickPx * (V.flat ? 0.6 : 0.75)) return null;
+    var glyphs = [], cap = CLASS_SPACING[it.cls];
+    for (var li = 0; li < lines.length; li++) {
+      var text = lines[li], adv = advances(st.font, text), sumAdv = d3.sum(adv);
+      var spacing = text.length > 1 ? (P.Lp * 0.7 / f - sumAdv) / (text.length - 1) : 0;
+      spacing = Math.max(0.04, Math.min(lines.length === 2 ? Math.min(cap, 0.12) : cap, spacing));
+      var total = f * (sumAdv + spacing * (text.length - 1));
+      if (total > P.Lp * 0.84) return null;                 // side margins
+      var gl = placeGlyphs(P, text, adv, f, spacing, (P.Lp - total) / 2);
+      if (lines.length === 2) {
+        var off = (li === 0 ? -0.56 : 0.56) * f * 1.08;
+        gl.forEach(function (g) { g.x += -Math.sin(g.a) * off; g.y += Math.cos(g.a) * off; });
+      }
+      glyphs = glyphs.concat(gl);
+    }
+    if (mask) for (var g2 = 0; g2 < glyphs.length; g2++) if (!landAt(mask, glyphs[g2].x, glyphs[g2].y)) return null; // no letters in the sea
+    return { it: it, st: st, f: f, glyphs: glyphs };
+  }
+  function layoutCountry(it, zEq, viewCenter, mask) {
     var st = styleFor(it);
     // letter size follows map scale gently: about 4.4 px per degree is a full-window world view on a laptop
     var ppd = projection.scale() * Math.PI / 180;
-    var zs = Math.max(0.8, Math.min(2.4, Math.sqrt(ppd / 4.4))) * (st.scale || 1);
-    // full name first at every allowed size; only then a shorter form or abbreviation
-    var SIZES = it.cls <= 1 ? [1, 0.88, 0.77, 0.68] : [1, 0.86, 0.74];
+    var zs = Math.max(0.8, Math.min(2.2, Math.sqrt(ppd / 4.4))) * (st.scale || 1);
+    // while moving, keep the arrangement chosen at the last stop so names don't jump
+    if (!mask && it._choice !== undefined) return it._choice ? tryCountry(it, st, zs, it._choice, viewCenter, null) : null;
+    var nS = it.cls <= 1 ? 3 : 2;
     for (var n = 0; n < it.names.length; n++) {
-      var text = it.names[n].toUpperCase(), adv = advances(st.font, text), sumAdv = d3.sum(adv);
-      for (var sz = 0; sz < SIZES.length; sz++) {
-        var f = CLASS_PX[it.cls] * zs * SIZES[sz];
-        if (f < st.minPx) break;
-        for (var vi = 0; vi < it.variants.length; vi++) {
-          var V = it.variants[vi], P = projectPath(V.path, viewCenter);
-          if (!P) continue;
-          if (!V.steepOK && Math.abs(P.ang) > STEEP) continue;
-          var mid = V.path[Math.floor(V.path.length / 2)];
-          var pa = projection(mid), pb = projection([mid[0], mid[1] + 1]);
-          var thickPx = V.widthDeg * ((pa && pb) ? Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) : 1);
-          if (f > thickPx * (V.steepOK ? 0.95 : 0.8)) continue;
-          var spacing = text.length > 1 ? (P.Lp * 0.78 / f - sumAdv) / (text.length - 1) : 0;
-          spacing = Math.max(0.04, Math.min(CLASS_SPACING[it.cls], spacing));
-          var total = f * (sumAdv + spacing * (text.length - 1));
-          if (total > P.Lp * 0.96) continue;
-          return { it: it, st: st, f: f, glyphs: placeGlyphs(P, text, adv, f, spacing, (P.Lp - total) / 2) };
+      for (var two = 0; two < 2; two++) {          // one line first, then two lines (Saudi Arabia, South Africa)
+        for (var sz = 0; sz < nS; sz++) {
+          for (var vi = 0; vi < it.variants.length; vi++) {
+            var ch = { n: n, sz: sz, vi: vi, two: !!two }, L = tryCountry(it, st, zs, ch, viewCenter, mask);
+            if (L) { if (mask) it._choice = ch; return L; }
+          }
         }
       }
     }
+    if (mask) it._choice = null;
     return null;
   }
 
@@ -1304,7 +1372,7 @@
           }
         } else if (it._var === 'none') return;
         else L = layoutLabel(it, zEq, viewCenter, it._var);
-      } else if (it.kind === 'country') L = layoutCountry(it, zEq, viewCenter);
+      } else if (it.kind === 'country') L = layoutCountry(it, zEq, viewCenter, mask);
       else L = layoutLabel(it, zEq, viewCenter);
       if (!L) return;
       for (var g = 0; g < L.glyphs.length; g++) if (hits(L.glyphs[g])) return;
@@ -1502,7 +1570,7 @@
   on('[data-style]', function (b) { state.style = b.dataset.style; syncButtons(); requestDraw(true); });
   on('#shade-btn', function () { state.shade = !state.shade; syncButtons(); useSources(); });
   on('#grid-btn', function () { state.grid = !state.grid; syncButtons(); requestDraw(true); });
-  on('[data-letter]', function (b) { state.letter = b.dataset.letter; advCache = {}; syncButtons(); requestDraw(true); });
+  on('[data-letter]', function (b) { state.letter = b.dataset.letter; advCache = {}; labelItems.forEach(function (it) { delete it._choice; }); syncButtons(); requestDraw(true); });
   on('#labels-btn', function () { state.labels = !state.labels; syncButtons(); requestDraw(true); });
   on('[data-center]', function (b) {
     stopMomentum(); state.lon = Number(b.dataset.center);
