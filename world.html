@@ -70,7 +70,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 9</div>
+<div class="tag">World Test 10</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -195,7 +195,9 @@
   }
   var mosaics = {}, loading = {};
   var rasterCanvas = document.createElement('canvas'), shadeCanvas = document.createElement('canvas');
-  var rasterOK = false, shadeOK = false;
+  var rasterOK = false, shadeOK = false, lastRaster = null;
+  var polyCanvas = document.createElement('canvas'), polyOK = false;
+  var frameCanvas = document.createElement('canvas'), frameOK = false;
 
   function panelHeight() {
     if (document.body.classList.contains('hide-panel')) return 0;
@@ -224,6 +226,8 @@
     var k = transform.k;
     projection.scale(base.s * k).translate([base.t[0] * k + transform.x, base.t[1] * k + transform.y]);
     projection.rotate([rotLon == null ? -state.lon : rotLon, phi()]);
+    // skip everything off screen (a margin keeps the cut edges out of sight)
+    projection.clipExtent([[-30, -30], [W + 30, H + 30]]);
   }
   function resize() {
     W = window.innerWidth; H = window.innerHeight; DPR = Math.min(window.devicePixelRatio || 1, 2);
@@ -242,10 +246,25 @@
     if (!back || Math.hypot(back[0] - c[0], back[1] - c[1]) > 2) return null;
     return { ll: ll, k: transform.k };
   }
+  // Opening view: zoom so the map fills the window (the globe stays whole); zooming all the way out still shows the whole world
+  function fillWindow() {
+    if (state.proj === 'ortho') return;
+    applyView();
+    var b = d3.geoPath(projection).bounds({ type: 'Sphere' }), a = mapArea();
+    var bw = b[1][0] - b[0][0], bh = b[1][1] - b[0][1];
+    if (!(bw > 0 && bh > 0)) return;
+    // fill the whole window below the title (controls float on top and can be hidden)
+    var top = 50, wantH = H - top;
+    var k = Math.min(4, Math.max(1, Math.max(W / bw, wantH / bh) * 0.98));
+    var cy = top + wantH / 2;
+    // screen = k * (position at zoom 1) + offset; put the map's middle at the window's middle
+    transform.k = k; transform.x = W / 2 - a.cx * k; transform.y = cy - a.cy * k;
+  }
   function rebuildKeepingView(v) {
     if (v && state.proj === 'ortho') { state.lon = v.ll[0]; state.tilt = Math.max(-89, Math.min(89, v.ll[1])); }
     transform = { k: 1, x: 0, y: 0 };
     buildProjection();
+    if (!v) fillWindow();
     if (v) {
       transform.k = v.k;
       applyView();
@@ -598,7 +617,7 @@
   }
   function detailLevel() {
     var degPerPx = 360 / (Math.max(300, W) * 0.9 * transform.k);
-    var need = degPerPx * (interacting ? 1.6 : 0.5);
+    var need = degPerPx * (interacting ? 2.5 : 0.5);
     for (var i = 0; i < SIMPLIFY_TOL.length; i++) if (SIMPLIFY_TOL[i] <= need) return i;
     return SIMPLIFY_TOL.length - 1;
   }
@@ -686,40 +705,63 @@
     var t0 = performance.now();
 
     var srcKey = state.src === 'relief' ? 'relief' : state.src;
-    rasterOK = false; shadeOK = false;
+    // While zooming or panning, stretch the last relief image instead of recomputing it (it is redone sharply when you stop)
+    var viewSig = [state.proj, W, H, state.lon.toFixed(3), state.tilt.toFixed(2), state.src, state.blend].join('|');
+    var warp = null;
+    if (interacting && lastRaster && lastRaster.sig === viewSig) {
+      var f = transform.k / lastRaster.k;
+      warp = { f: f, x: transform.x - lastRaster.x * f, y: transform.y - lastRaster.y * f };
+    }
+    if (!warp) { rasterOK = false; shadeOK = false; }
     var needRaster = state.src !== 'none' && mosaics[srcKey];
     var needShade = state.shade && mosaics.shade;
     var advanced = (state.blend === 'coord' || state.blend === 'natural') && groups && countries;
     var fpDone = false;
-    if (needRaster || needShade || advanced) {
+    if (!warp) lastRaster = { sig: viewSig, k: transform.k, x: transform.x, y: transform.y };
+    if (!warp && (needRaster || needShade || advanced)) {
       var L = getLUT(r), baseImg = null;
       if (needRaster) { baseImg = sampleInto(rasterCanvas, L, adjusted(srcKey), false, true); rasterOK = true; }
       if (needShade) { sampleInto(shadeCanvas, L, mosaics.shade.data, true, false); shadeOK = true; }
       if (advanced && (state.blend === 'coord' || baseImg)) {
         if (!baseImg && (rasterCanvas.width !== L.w || rasterCanvas.height !== L.h)) { rasterCanvas.width = L.w; rasterCanvas.height = L.h; }
-        applyView(); projection.precision(interacting ? 1.5 : 0.5); buildFramePaths(); fpDone = true;
+        applyView(); projection.precision(interacting ? 3 : 0.5); buildFramePaths(); fpDone = true;
         if (composeAdvanced(L, r, baseImg)) rasterOK = true;
       }
     }
 
     applyView();
-    projection.precision(interacting ? 1.5 : 0.5);
-    if (!fpDone) buildFramePaths();
+    projection.precision(interacting ? 3 : 0.5);
     var c = ctx;
+    if (warp && frameOK) {
+      // zooming or panning: stretch the whole picture from the last stop, then put crisp labels on top
+      c.setTransform(DPR, 0, 0, DPR, 0, 0);
+      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+      c.clearRect(0, 0, W, H);
+      c.save(); c.setTransform(warp.f, 0, 0, warp.f, DPR * warp.x, DPR * warp.y);
+      c.imageSmoothingEnabled = true; c.drawImage(frameCanvas, 0, 0); c.restore();
+      if (state.labels) drawLabels(c);
+      return;
+    }
+    if (!warp && interacting) frameOK = false;
+    if (!fpDone) buildFramePaths();
+    function drawLayer(img) {
+      if (warp) { c.save(); c.setTransform(DPR * warp.f, 0, 0, DPR * warp.f, DPR * warp.x, DPR * warp.y); c.drawImage(img, 0, 0, W, H); c.restore(); }
+      else c.drawImage(img, 0, 0, W, H);
+    }
     c.setTransform(DPR, 0, 0, DPR, 0, 0);
     c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     c.clearRect(0, 0, W, H);
 
     if (rasterOK && !(state.src === 'none' && advanced)) {
       c.imageSmoothingEnabled = true;
-      c.drawImage(rasterCanvas, 0, 0, W, H);
+      drawLayer(rasterCanvas);
     } else {
       c.beginPath(); path({ type: 'Sphere' });
       var g = c.createRadialGradient(W / 2, H / 2, 10, W / 2, H / 2, Math.max(W, H) * 0.6);
       g.addColorStop(0, '#c4dcea'); g.addColorStop(1, '#9cc0d8');
       c.fillStyle = g; c.fill();
       if (FP && !advanced) { c.fillStyle = '#f3efe6'; c.fill(FP.all); }
-      if (rasterOK) { c.imageSmoothingEnabled = true; c.drawImage(rasterCanvas, 0, 0, W, H); }
+      if (rasterOK) { c.imageSmoothingEnabled = true; drawLayer(rasterCanvas); }
     }
 
     if (state.grid) {
@@ -732,9 +774,19 @@
       c.setLineDash([4, 3]); c.strokeStyle = 'rgba(255,255,255,0.5)'; c.lineWidth = 0.6; c.stroke(); c.setLineDash([]);
     }
 
-    if (groups && state.opacity > 0 && !advanced) {
-      var pal = PALETTES[state.palette];
+    if (groups && state.opacity > 0 && !advanced && warp && polyOK) {
+      // moving: stretch the country colors drawn at the last stop
       c.globalCompositeOperation = state.blend === 'multiply' ? 'multiply' : 'source-over';
+      drawLayer(polyCanvas);
+      c.globalCompositeOperation = 'source-over';
+    } else if (groups && state.opacity > 0 && !advanced) {
+      var pal = PALETTES[state.palette], mainC = c;
+      // country colors are painted on their own layer, kept for reuse while zooming and panning
+      if (polyCanvas.width !== cv.width || polyCanvas.height !== cv.height) { polyCanvas.width = cv.width; polyCanvas.height = cv.height; }
+      c = polyCanvas.getContext('2d');
+      c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, polyCanvas.width, polyCanvas.height);
+      c.setTransform(DPR, 0, 0, DPR, 0, 0);
+      c.globalCompositeOperation = 'source-over';
       // narrow band that grows a little when zoomed in (atlas style: about 2-6 px)
       var band = Math.max(2.2, Math.min(6, 1.8 + 0.7 * transform.k));
       for (var gi = 0; gi < 7; gi++) {
@@ -757,10 +809,17 @@
           c.restore();
         }
       }
-      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+      c.globalAlpha = 1;
+      c = mainC;
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.globalCompositeOperation = state.blend === 'multiply' ? 'multiply' : 'source-over';
+      c.drawImage(polyCanvas, 0, 0);
+      c.globalCompositeOperation = 'source-over';
+      c.setTransform(DPR, 0, 0, DPR, 0, 0);
+      polyOK = true;
     }
 
-    if (shadeOK) c.drawImage(shadeCanvas, 0, 0, W, H);
+    if (shadeOK) drawLayer(shadeCanvas);
 
     if (FP) {
       c.strokeStyle = 'rgba(55,44,35,0.75)'; c.lineWidth = Math.min(1.6, 0.55 + 0.22 * transform.k); c.stroke(FP.all);
@@ -768,6 +827,13 @@
     c.beginPath(); path({ type: 'Sphere' });
     c.strokeStyle = 'rgba(40,52,62,0.55)'; c.lineWidth = 1.2; c.stroke();
 
+    if (!interacting && !warp) {
+      // keep a copy of this frame (without labels) to stretch while the next zoom or pan is under way
+      if (frameCanvas.width !== cv.width || frameCanvas.height !== cv.height) { frameCanvas.width = cv.width; frameCanvas.height = cv.height; }
+      var fc = frameCanvas.getContext('2d');
+      fc.setTransform(1, 0, 0, 1, 0, 0); fc.clearRect(0, 0, cv.width, cv.height); fc.drawImage(cv, 0, 0);
+      frameOK = true;
+    }
     if (state.labels) drawLabels(c);
 
     if (!interacting) updateStatus(Math.round(performance.now() - t0));
@@ -1282,6 +1348,7 @@
   syncButtons();
   resize();
   buildProjection();
+  fillWindow();
   requestDraw(true);
   loadCountries();
   loadPhysicalLabels();
