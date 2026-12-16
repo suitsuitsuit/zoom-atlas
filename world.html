@@ -8,7 +8,7 @@
 <link rel="icon" href="data:," />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:ital,wght@0,500;0,600;1,400;1,500&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600&family=Source+Serif+4:ital,wght@0,500;0,600;1,400;1,500&display=swap" rel="stylesheet" />
 <title>Zoom Atlas - World View Test</title>
 <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/d3-geo-projection@4.0.0/dist/d3-geo-projection.min.js"></script>
@@ -70,7 +70,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 11</div>
+<div class="tag">World Test 12</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -128,6 +128,7 @@
   </div>
   <div class="row">
     <div class="label">Lettering</div>
+    <button class="chip" data-letter="condensed">Condensed</button>
     <button class="chip" data-letter="classic">Classic serif</button>
     <button class="chip" data-letter="light">Light sans</button>
     <button class="chip" data-letter="bold">Bold sans</button>
@@ -184,7 +185,7 @@
 
   var state = {
     proj: 'winkel', src: 'physical', palette: 'atlas', blend: 'multiply', style: 'full', shade: false,
-    grid: true, labels: true, iceWhite: true, calm: 0.4, letter: 'classic', opacity: 0.6, sat: 0.45, con: 1.15, gamma: 1, even: 0,
+    grid: true, labels: true, iceWhite: true, calm: 0.4, letter: 'condensed', opacity: 0.6, sat: 0.45, con: 1.15, gamma: 1, even: 0,
     lon: 0,   // longitude at the middle of the map (changes when spinning)
     tilt: 20  // latitude at the middle of the globe face
   };
@@ -554,6 +555,14 @@
   function hex2rgb(h) { var n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
   function hueToward(h, target, amount) { var d = ((target - h + 540) % 360) - 180; return h + Math.max(-Math.abs(d), Math.min(Math.abs(d), Math.sign(d) * amount)); }
   // LCh color -> sRGB, pulling chroma in until it fits the screen's gamut
+  var darkCache = {};
+  function darkOf(hex) {
+    if (darkCache[hex]) return darkCache[hex];
+    var c0 = hex2rgb(hex), lab = rgb2lab(c0[0], c0[1], c0[2], [0, 0, 0]);
+    var C = Math.min(0.075, Math.hypot(lab[1], lab[2]) * 0.75), h = Math.atan2(lab[2], lab[1]) * 180 / Math.PI;
+    var o = lch2rgb(0.31, C, h, [0, 0, 0]);
+    return (darkCache[hex] = 'rgb(' + o[0] + ',' + o[1] + ',' + o[2] + ')');
+  }
   function lch2rgb(L, C, h, out) {
     var lin = [0, 0, 0], hr = h * Math.PI / 180;
     for (var k = 0; k < 12; k++) {
@@ -877,15 +886,47 @@
   var NAME_OVERRIDES = {
     TUR: 'Turkey',      // BGN conventional name for maps (official short form is Türkiye)
     SWZ: 'Eswatini',    // Natural Earth spells it "eSwatini"
-    UKR: 'Ukraine'
+    UKR: 'Ukraine',
+    // short forms used on American reference maps
+    USA: 'United States', CHN: 'China', RUS: 'Russia', COD: 'Dem. Rep. of the Congo', COG: 'Congo',
+    CAF: 'Central African Rep.', DOM: 'Dominican Rep.', BIH: 'Bosnia and Herz.', CZE: 'Czechia', MKD: 'North Macedonia',
+    GNQ: 'Equatorial Guinea', SSD: 'South Sudan', KOR: 'South Korea', PRK: 'North Korea', LAO: 'Laos', SYR: 'Syria',
+    IRN: 'Iran', VNM: 'Vietnam', BOL: 'Bolivia', VEN: 'Venezuela', TZA: 'Tanzania', MDA: 'Moldova', BRN: 'Brunei',
+    TLS: 'Timor-Leste', SAH: 'Western Sahara', FLK: 'Falkland Islands', GBR: 'United Kingdom', ARE: 'United Arab Emirates',
+    PNG: 'Papua New Guinea', SLB: 'Solomon Islands', CIV: "C\u00f4te d'Ivoire", MMR: 'Myanmar'
   };
+  // one consistent list of atlas abbreviations, used only when the full name will not fit
+  var ABBR = {
+    MRT: 'Maur.', BWA: 'Bots.', ZAF: 'S. Afr.', IDN: 'Indon.', CAF: 'C.A.R.', COD: 'D.R.C.', PNG: 'P.N.G.', GNB: 'Guin.-Bis.',
+    SLE: 'S.L.', LBR: 'Lib.', BFA: 'Burkina', CIV: "C. d'Iv.", NAM: 'Nam.', MOZ: 'Moz.', ZWE: 'Zimb.', ZMB: 'Zam.', MWI: 'Mal.',
+    TZA: 'Tanz.', UGA: 'Ug.', RWA: 'Rw.', BDI: 'Bur.', SOM: 'Som.', ETH: 'Eth.', ERI: 'Erit.', DJI: 'Dji.', SSD: 'S. Sud.',
+    NGA: 'Nig.', CMR: 'Cam.', GAB: 'Gab.', AGO: 'Ang.', MDG: 'Madag.', DEU: 'Ger.', FRA: 'Fr.', ESP: 'Sp.', PRT: 'Port.',
+    ITA: 'It.', CHE: 'Switz.', AUT: 'Aus.', BEL: 'Belg.', NLD: 'Neth.', DNK: 'Den.', POL: 'Pol.', CZE: 'Czech.', SVK: 'Slvk.',
+    HUN: 'Hung.', ROU: 'Rom.', BGR: 'Bulg.', GRC: 'Gr.', SRB: 'Serb.', HRV: 'Cro.', BIH: 'Bos.', SVN: 'Slvn.', MNE: 'Mont.',
+    ALB: 'Alb.', MKD: 'N. Mac.', MDA: 'Mol.', UKR: 'Ukr.', BLR: 'Bela.', LTU: 'Lith.', LVA: 'Lat.', EST: 'Est.', FIN: 'Fin.',
+    SWE: 'Swe.', NOR: 'Nor.', GBR: 'U.K.', IRL: 'Ire.', ISL: 'Ice.', SYR: 'Syr.', LBN: 'Leb.', ISR: 'Isr.', JOR: 'Jor.',
+    SAU: 'Saudi Ar.', YEM: 'Yem.', ARE: 'U.A.E.', KWT: 'Kuw.', GEO: 'Geo.', ARM: 'Arm.', AZE: 'Azer.', KAZ: 'Kaz.',
+    UZB: 'Uzb.', TKM: 'Turkm.', KGZ: 'Kyrg.', TJK: 'Taj.', AFG: 'Afg.', PAK: 'Pak.', BTN: 'Bhu.', BGD: 'Bangl.',
+    MMR: 'Myan.', THA: 'Thai.', KHM: 'Camb.', VNM: 'Viet.', MYS: 'Malay.', PHL: 'Phil.', KOR: 'S. Kor.', PRK: 'N. Kor.',
+    MNG: 'Mong.', LKA: 'Sri L.', NZL: 'N.Z.', USA: 'U.S.', CAN: 'Can.', MEX: 'Mex.', GTM: 'Guat.', HND: 'Hond.',
+    SLV: 'El Salv.', NIC: 'Nic.', CRI: 'C.R.', PAN: 'Pan.', DOM: 'Dom. Rep.', JAM: 'Jam.', COL: 'Col.', VEN: 'Ven.',
+    GUY: 'Guy.', SUR: 'Sur.', ECU: 'Ec.', BOL: 'Bol.', BRA: 'Braz.', PRY: 'Para.', URY: 'Uru.', ARG: 'Arg.', MAR: 'Mor.',
+    DZA: 'Alg.', TUN: 'Tun.', SAH: 'W. Sah.', SEN: 'Sen.', GMB: 'Gam.', LSO: 'Les.', SWZ: 'Esw.', GNQ: 'Eq. Gn.', CYP: 'Cyp.',
+    TCD: 'Chad', NER: 'Niger', BEN: 'Benin', TGO: 'Togo', GHA: 'Ghana', GIN: 'Guinea', KEN: 'Kenya', SDN: 'Sudan',
+    LUX: 'Lux.', CHL: 'Chile', PER: 'Peru', OMN: 'Oman', QAT: 'Qatar', NPL: 'Nepal', LAO: 'Laos', TWN: 'Taiwan'
+  };
+  // size classes: 0 = the giants, 1 = large, 2 = medium, 3 = small (by area of the main landmass, in steradians)
+  function sizeClass(area) { return area > 0.15 ? 0 : area > 0.035 ? 1 : area > 0.008 ? 2 : 3; }
+  var CLASS_PX = [19, 13.5, 10.5, 8.6];         // letter size at the full-world view; grows gently as you zoom in
+  var CLASS_SPACING = [0.75, 0.38, 0.16, 0.06]; // most extra letter spacing allowed, in letter widths
   // even water color for each relief source (a calm version of that source's own sea color)
   var WATER_TONE = { physical: '#8db6d6', terrain: '#a4c3d8', bluemarble: '#1d3d63', relief: '#24527d' };
   // country lettering choices
   var LETTERING = {
-    classic: { font: '600 {s}px "Source Serif 4", Georgia, serif', color: '#3a2f27', halo: 'rgba(255,252,245,0.55)', big: 21, normal: 12.5, spacing: 1.5, bigSpacing: 3.6, size: 0.3 },
-    light:   { font: '400 {s}px Inter, "Helvetica Neue", Arial, sans-serif', color: '#3a332d', halo: 'rgba(255,252,245,0.55)', big: 20, normal: 12, spacing: 1.5, bigSpacing: 3.6, size: 0.3 },
-    bold:    { font: '600 {s}px Inter, "Helvetica Neue", Arial, sans-serif', color: '#2b2622', halo: 'rgba(255,252,245,0.62)', big: 30, normal: 17, spacing: 1.1, bigSpacing: 3.2, size: 0.42 }
+    condensed: { font: '600 {s}px "Barlow Semi Condensed", "Arial Narrow", sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.08 },
+    classic: { font: '600 {s}px "Source Serif 4", Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1 },
+    light:   { font: '500 {s}px Inter, "Helvetica Neue", Arial, sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 0.95 },
+    bold:    { font: '600 {s}px Inter, "Helvetica Neue", Arial, sans-serif', color: '#2b2622', halo: 'rgba(255,252,245,0.62)', scale: 1.25 }
   };
   var LABEL_STYLE = {
     country: { font: '600 {s}px Inter, "Helvetica Neue", Arial, sans-serif', color: '#2b2622', halo: 'rgba(255,252,245,0.62)', caps: true, minPx: 8, maxSpacing: 1.1 },
@@ -992,15 +1033,24 @@
     gj.features.forEach(function (f) {
       var p = f.properties || {}, part = f.geometry && largestPart(f.geometry);
       if (!part) return;
-      var g = labelGeometry(part.ring, 'axis');
-      if (!g) return;
+      var gAxis = labelGeometry(part.ring, 'axis'), gFlat = labelGeometry(part.ring, 'parallel');
+      if (!gAxis && !gFlat) return;
       var code = p.ADM0_A3 || p.adm0_a3 || p.ISO_A3;
-      var full = NAME_OVERRIDES[code] || p.NAME_EN || p.NAME || p.ADMIN;
-      var short = NAME_OVERRIDES[code] || p.NAME || full;
-      var abbr = p.ABBREV || short;
-      var big = part.area > 0.012; // roughly larger than India
-      labelItems.push({ id: 'c:' + code + ':' + full, kind: 'country', big: big, names: [full, short, abbr], path: g.path, widthDeg: g.width,
-        minZ: Number(p.MIN_LABEL || p.min_label) || (Number(p.LABELRANK) || 5) - 1, prio: (Number(p.LABELRANK) || 5) * 10 - Math.min(9, part.area * 400) });
+      var en = p.NAME_EN || p.NAME || p.ADMIN;
+      var name = NAME_OVERRIDES[code] || (en && en.length <= 16 ? en : (p.NAME || en));
+      var names = [name];
+      if (p.NAME && p.NAME !== name && p.NAME.length < name.length && !NAME_OVERRIDES[code]) names.push(p.NAME);
+      var ab = ABBR[code] || (p.ABBREV && p.ABBREV.length < name.length ? p.ABBREV : null);
+      if (ab && ab !== name) names.push(ab);
+      // where the name may go: level first (along the parallel), then along the country's own axis
+      var variants = [];
+      if (gFlat) variants.push({ path: gFlat.path, widthDeg: gFlat.width, steepOK: false });
+      if (gAxis) variants.push({ path: gAxis.path, widthDeg: gAxis.width, steepOK: gAxis.length / Math.max(1e-6, gAxis.width) > 3.2 });
+      var cls = sizeClass(part.area);
+      labelItems.push({ id: 'c:' + code, kind: 'country', cls: cls, m: p._m, ice: !!p._ice, names: names, variants: variants,
+        path: (gFlat || gAxis).path, widthDeg: (gFlat || gAxis).width,
+        minZ: Number(p.MIN_LABEL || p.min_label) || (Number(p.LABELRANK) || 5) - 1,
+        prio: cls * 8 + (Number(p.LABELRANK) || 5) * 4 - Math.min(9, part.area * 400) });
     });
     keptIds = null; requestDraw(true);
   }
@@ -1035,7 +1085,7 @@
         var g = labelGeometry(part.ring, 'axis'); if (!g) return;
         var sr = Number(p.scalerank || p.SCALERANK); if (!(sr >= 0)) sr = 3;
         labelItems.push({ id: 'r:' + name, kind: kind, names: [name], path: g.path, widthDeg: g.width,
-          minZ: sr - 0.5, prio: 200 + sr * 10 });
+          minZ: sr + 0.6, prio: 200 + sr * 10 });
       });
       keptIds = null; requestDraw(true);
     }).catch(function () {});
@@ -1054,9 +1104,15 @@
   function styleFor(it) {
     var s = LABEL_STYLE[it.kind === 'country' ? 'country' : it.kind];
     if (it.kind === 'country') {
-      var lt = LETTERING[state.letter] || LETTERING.classic;
-      return { font: lt.font, color: lt.color, halo: lt.halo, caps: true, minPx: s.minPx, sizeF: lt.size,
-        maxPx: it.big ? lt.big : lt.normal, maxSpacing: it.big ? lt.bigSpacing : lt.spacing };
+      var lt = LETTERING[state.letter] || LETTERING.condensed;
+      // text in a deep shade of the country's own color reads as part of the map, like hand lettering
+      var col = lt.tone && state.opacity > 0.15 ? (it.ice && state.iceWhite ? '#34424e' : darkOf(PALETTES[state.palette][it.m] || '#888888')) : (lt.color || '#2b2622');
+      return { font: lt.font, color: col, halo: lt.halo, caps: true, minPx: 7.5, scale: lt.scale };
+    }
+    if (it.kind === 'ocean' || it.kind === 'sea') {
+      // pale letters on dark water, deep blue letters on light water
+      var dark = state.src === 'relief' || state.src === 'bluemarble';
+      return Object.assign({}, s, { color: dark ? 'rgba(214,231,246,0.92)' : '#2c5d87' });
     }
     return s;
   }
@@ -1064,6 +1120,72 @@
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fontsReady = true; advCache = {}; requestDraw(true); });
 
   // Lay out one label: returns glyph placements or null if it doesn't fit/isn't visible
+  // project a label path; null if hidden or broken by the map's edge
+  function projectPath(path, viewCenter) {
+    var pts = [], visibleAny = false;
+    for (var i = 0; i < path.length; i++) {
+      var ll = path[i];
+      if (state.proj === 'ortho' && d3.geoDistance(ll, viewCenter) > Math.PI / 2 - 0.08) return null;
+      var p = projection(ll); if (!p || !isFinite(p[0])) return null;
+      pts.push(p);
+      if (p[0] > -50 && p[0] < W + 50 && p[1] > -50 && p[1] < H + 50) visibleAny = true;
+    }
+    if (!visibleAny) return null;
+    var cum = [0];
+    for (var j = 1; j < pts.length; j++) cum.push(cum[j - 1] + Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]));
+    var segMed = cum[cum.length - 1] / (pts.length - 1);
+    for (var j2 = 1; j2 < pts.length; j2++) if (cum[j2] - cum[j2 - 1] > segMed * 4 + 2) return null;
+    var dx = pts[pts.length - 1][0] - pts[0][0], dy = pts[pts.length - 1][1] - pts[0][1];
+    var ang = Math.atan2(dy, dx);
+    if (ang > Math.PI / 3 || ang < -Math.PI / 2 - 0.01) {
+      pts.reverse(); var tot = cum[cum.length - 1]; cum = cum.map(function (v) { return tot - v; }).reverse();
+      ang = Math.atan2(-dy, -dx);
+    }
+    return { pts: pts, cum: cum, Lp: cum[cum.length - 1], ang: ang };
+  }
+  function placeGlyphs(P, text, adv, f, spacing, start) {
+    var glyphs = [], pos = start, pts = P.pts, cum = P.cum;
+    for (var g = 0; g < text.length; g++) {
+      var w = adv[g] * f, at = pos + w / 2;
+      var k = 1; while (k < cum.length - 1 && cum[k] < at) k++;
+      var t = (at - cum[k - 1]) / Math.max(1e-6, cum[k] - cum[k - 1]);
+      glyphs.push({ ch: text[g], x: pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * t, y: pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * t,
+        a: Math.atan2(pts[k][1] - pts[k - 1][1], pts[k][0] - pts[k - 1][0]), r: f * 0.62 });
+      pos += w + spacing * f;
+    }
+    return glyphs;
+  }
+  // Country names: fixed size classes, level or gently curved first, steep only for ribbon-shaped countries
+  var STEEP = 35 * Math.PI / 180;
+  function layoutCountry(it, zEq, viewCenter) {
+    var st = styleFor(it);
+    // letter size follows map scale gently: about 4.4 px per degree is a full-window world view on a laptop
+    var ppd = projection.scale() * Math.PI / 180;
+    var zs = Math.max(0.8, Math.min(2.4, Math.sqrt(ppd / 4.4))) * (st.scale || 1);
+    for (var sz = 0; sz < 3; sz++) {
+      var f = CLASS_PX[it.cls] * zs * [1, 0.86, 0.74][sz];
+      if (f < st.minPx) break;
+      for (var vi = 0; vi < it.variants.length; vi++) {
+        var V = it.variants[vi], P = projectPath(V.path, viewCenter);
+        if (!P) continue;
+        if (!V.steepOK && Math.abs(P.ang) > STEEP) continue;
+        var mid = V.path[Math.floor(V.path.length / 2)];
+        var pa = projection(mid), pb = projection([mid[0], mid[1] + 1]);
+        var thickPx = V.widthDeg * ((pa && pb) ? Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) : 1);
+        if (f > thickPx * (V.steepOK ? 0.95 : 0.8)) continue;
+        for (var n = 0; n < it.names.length; n++) {
+          var text = it.names[n].toUpperCase(), adv = advances(st.font, text), sumAdv = d3.sum(adv);
+          var spacing = text.length > 1 ? (P.Lp * 0.78 / f - sumAdv) / (text.length - 1) : 0;
+          spacing = Math.max(0.04, Math.min(CLASS_SPACING[it.cls], spacing));
+          var total = f * (sumAdv + spacing * (text.length - 1));
+          if (total > P.Lp * 0.96) continue;
+          return { it: it, st: st, f: f, glyphs: placeGlyphs(P, text, adv, f, spacing, (P.Lp - total) / 2) };
+        }
+      }
+    }
+    return null;
+  }
+
   function layoutLabel(it, zEq, viewCenter, opt) {
     opt = opt || {};
     var st = styleFor(it);
@@ -1180,10 +1302,16 @@
           }
         } else if (it._var === 'none') return;
         else L = layoutLabel(it, zEq, viewCenter, it._var);
-      } else L = layoutLabel(it, zEq, viewCenter);
+      } else if (it.kind === 'country') L = layoutCountry(it, zEq, viewCenter);
+      else L = layoutLabel(it, zEq, viewCenter);
       if (!L) return;
       for (var g = 0; g < L.glyphs.length; g++) if (hits(L.glyphs[g])) return;
-      L.glyphs.forEach(function (gl) { var key = Math.floor(gl.x / CELL) + ',' + Math.floor(gl.y / CELL); (grid[key] = grid[key] || []).push(gl); });
+      var occ = L.glyphs.slice();
+      for (var gg = 0; gg + 1 < L.glyphs.length; gg++) {
+        var A = L.glyphs[gg], B = L.glyphs[gg + 1], dd = Math.hypot(B.x - A.x, B.y - A.y), steps = Math.floor(dd / (A.r * 1.2));
+        for (var q2 = 1; q2 <= steps; q2++) occ.push({ x: A.x + (B.x - A.x) * q2 / (steps + 1), y: A.y + (B.y - A.y) * q2 / (steps + 1), r: A.r * 0.8 });
+      }
+      occ.forEach(function (gl) { var key = Math.floor(gl.x / CELL) + ',' + Math.floor(gl.y / CELL); (grid[key] = grid[key] || []).push(gl); });
       placed.push(L); kept[it.id] = true;
     });
     if (!interacting) keptIds = kept;
