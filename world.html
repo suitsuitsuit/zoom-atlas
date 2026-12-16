@@ -70,7 +70,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 12</div>
+<div class="tag">World Test 13</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -1162,19 +1162,21 @@
     // letter size follows map scale gently: about 4.4 px per degree is a full-window world view on a laptop
     var ppd = projection.scale() * Math.PI / 180;
     var zs = Math.max(0.8, Math.min(2.4, Math.sqrt(ppd / 4.4))) * (st.scale || 1);
-    for (var sz = 0; sz < 3; sz++) {
-      var f = CLASS_PX[it.cls] * zs * [1, 0.86, 0.74][sz];
-      if (f < st.minPx) break;
-      for (var vi = 0; vi < it.variants.length; vi++) {
-        var V = it.variants[vi], P = projectPath(V.path, viewCenter);
-        if (!P) continue;
-        if (!V.steepOK && Math.abs(P.ang) > STEEP) continue;
-        var mid = V.path[Math.floor(V.path.length / 2)];
-        var pa = projection(mid), pb = projection([mid[0], mid[1] + 1]);
-        var thickPx = V.widthDeg * ((pa && pb) ? Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) : 1);
-        if (f > thickPx * (V.steepOK ? 0.95 : 0.8)) continue;
-        for (var n = 0; n < it.names.length; n++) {
-          var text = it.names[n].toUpperCase(), adv = advances(st.font, text), sumAdv = d3.sum(adv);
+    // full name first at every allowed size; only then a shorter form or abbreviation
+    var SIZES = it.cls <= 1 ? [1, 0.88, 0.77, 0.68] : [1, 0.86, 0.74];
+    for (var n = 0; n < it.names.length; n++) {
+      var text = it.names[n].toUpperCase(), adv = advances(st.font, text), sumAdv = d3.sum(adv);
+      for (var sz = 0; sz < SIZES.length; sz++) {
+        var f = CLASS_PX[it.cls] * zs * SIZES[sz];
+        if (f < st.minPx) break;
+        for (var vi = 0; vi < it.variants.length; vi++) {
+          var V = it.variants[vi], P = projectPath(V.path, viewCenter);
+          if (!P) continue;
+          if (!V.steepOK && Math.abs(P.ang) > STEEP) continue;
+          var mid = V.path[Math.floor(V.path.length / 2)];
+          var pa = projection(mid), pb = projection([mid[0], mid[1] + 1]);
+          var thickPx = V.widthDeg * ((pa && pb) ? Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) : 1);
+          if (f > thickPx * (V.steepOK ? 0.95 : 0.8)) continue;
           var spacing = text.length > 1 ? (P.Lp * 0.78 / f - sumAdv) / (text.length - 1) : 0;
           spacing = Math.max(0.04, Math.min(CLASS_SPACING[it.cls], spacing));
           var total = f * (sumAdv + spacing * (text.length - 1));
