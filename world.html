@@ -70,7 +70,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 14</div>
+<div class="tag">World Test 15</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -919,7 +919,7 @@
   // 0 giants (Russia, Canada, U.S., China, Brazil, Australia), 1 large (India, Argentina, Kazakhstan),
   // 2 big (Algeria, Libya, Sudan, Egypt, Niger, Chad, Mali, Iran, Mongolia, Mexico...), 3 medium, 4 small
   function sizeClass(area) { return area > 0.15 ? 0 : area > 0.065 ? 1 : area > 0.02 ? 2 : area > 0.006 ? 3 : 4; }
-  var CLASS_PX = [15.5, 12.5, 10.5, 9, 7.8];          // letter size at the full-world view; grows gently as you zoom in
+  var CLASS_PX = [14, 11.5, 9.8, 8.6, 7.6];          // letter size at the full-world view; grows gently as you zoom in
   var CLASS_SPACING = [0.55, 0.3, 0.16, 0.08, 0.04];  // most extra letter spacing allowed, in letter widths
   // even water color for each relief source (a calm version of that source's own sea color)
   var WATER_TONE = { physical: '#8db6d6', terrain: '#a4c3d8', bluemarble: '#1d3d63', relief: '#24527d' };
@@ -961,7 +961,7 @@
   }
   // Build a gentle curved centerline (as lon/lat points) through a polygon.
   // mode 'axis': along the shape's main axis; mode 'parallel': along a line of latitude (oceans, compact countries).
-  function labelGeometry(ring, mode) {
+  function labelGeometry(ring, mode, curveK) {
     var step = Math.max(1, Math.floor(ring.length / 220)), pts = [];
     for (var i = 0; i < ring.length; i += step) pts.push(ring[i]);
     // unwrap longitudes near the antimeridian
@@ -1018,7 +1018,7 @@
       var M = [[S4, S3, S2, T2], [S3, S2, S1, T1], [S2, S1, S0, T0]];
       for (var r = 0; r < 3; r++) { var piv = M[r][r] || 1e-9; for (var cc = r; cc < 4; cc++) M[r][cc] /= piv; for (var r2 = 0; r2 < 3; r2++) if (r2 !== r) { var fct = M[r2][r]; for (var c2 = r; c2 < 4; c2++) M[r2][c2] -= fct * M[r][c2]; } }
       a = M[0][3]; b = M[1][3]; c = M[2][3];
-      var maxA = 0.5 / Math.max(len, 1e-6); // gentle arcs only
+      var maxA = (curveK || 0.5) / Math.max(len, 1e-6); // gentle arcs only
       if (a > maxA) a = maxA; if (a < -maxA) a = -maxA;
     }
     var path = [];
@@ -1042,6 +1042,10 @@
     var n = xs.length, x0 = d3.min(xs), x1 = d3.max(xs), y0 = d3.min(ys), y1 = d3.max(ys);
     function cutsAtY(y) { var c = []; for (var e = 0, f = n - 1; e < n; f = e++) if ((ys[e] - y) * (ys[f] - y) < 0) c.push(xs[f] + (y - ys[f]) * (xs[e] - xs[f]) / (ys[e] - ys[f])); return c.sort(function (a, b) { return a - b; }); }
     function cutsAtX(x) { var c = []; for (var e = 0, f = n - 1; e < n; f = e++) if ((xs[e] - x) * (xs[f] - x) < 0) c.push(ys[f] + (x - xs[f]) * (ys[e] - ys[f]) / (xs[e] - xs[f])); return c.sort(function (a, b) { return a - b; }); }
+    // area-weighted middle of the shape: names should sit over the heart of the country, not on a fringe
+    var A2 = 0, CX = 0, CY = 0;
+    for (var e0 = 0, f0 = n - 1; e0 < n; f0 = e0++) { var cr = xs[f0] * ys[e0] - xs[e0] * ys[f0]; A2 += cr; CX += (xs[f0] + xs[e0]) * cr; CY += (ys[f0] + ys[e0]) * cr; }
+    var cxA = A2 ? CX / (3 * A2) : (x0 + x1) / 2, cyA = A2 ? CY / (3 * A2) : (y0 + y1) / 2;
     var best = null, ROWS = 40;
     for (var r = 0; r < ROWS; r++) {
       var y = y0 + (y1 - y0) * (r + 0.5) / ROWS, cx = cutsAtY(y);
@@ -1055,14 +1059,16 @@
           hmin = Math.min(hmin, h);
         }
         if (!(hmin > 0)) continue;
-        var score = Math.pow(len, 0.85) * hmin;
+        var central = Math.max(0.12, 1 - 1.7 * Math.abs(y - cyA) / Math.max(1e-6, y1 - y0));
+        var reach = cxA >= xa && cxA <= xb ? 1 : 0.6;            // prefer the run that passes over the middle
+        var score = Math.pow(len, 0.6) * Math.pow(hmin, 1.3) * central * reach;
         if (!best || score > best.score) best = { score: score, xa: xa, xb: xb, y: y, h: hmin, len: len };
       }
     }
     if (!best) return null;
     var path = [];
     for (var t2 = 0; t2 <= 20; t2++) { var X = best.xa + best.len * t2 / 20; path.push([lonC + X / cl, latC + best.y]); }
-    return { path: path, width: best.h * 2, length: best.len };
+    return { path: path, width: best.h * 2, length: best.len, center: Math.max(0, Math.min(1, (cxA - best.xa) / best.len)) };
   }
 
   function buildCountryLabels(gj) {
@@ -1070,7 +1076,7 @@
     gj.features.forEach(function (f) {
       var p = f.properties || {}, part = f.geometry && largestPart(f.geometry);
       if (!part) return;
-      var gAxis = labelGeometry(part.ring, 'axis'), gFlat = flatGeometry(part.ring);
+      var gAxis = labelGeometry(part.ring, 'axis', 0.18), gFlat = flatGeometry(part.ring);
       if (!gAxis && !gFlat) return;
       var code = p.ADM0_A3 || p.adm0_a3 || p.ISO_A3;
       var en = p.NAME_EN || p.NAME || p.ADMIN;
@@ -1080,13 +1086,13 @@
       if (p.NAME && p.NAME !== name && p.NAME.length < name.length && !NAME_OVERRIDES[code] && p.NAME.indexOf('.') < 0) names.push(p.NAME);
       // where the name may go: level first (along the parallel), then along the country's own axis
       var variants = [];
-      if (gFlat) variants.push({ path: gFlat.path, widthDeg: gFlat.width, maxAng: STEEP, flat: true });
+      if (gFlat) variants.push({ path: gFlat.path, widthDeg: gFlat.width, maxAng: STEEP, flat: true, center: gFlat.center });
       // along the axis: up to 60 degrees for elongated shapes (Mexico, Argentina), any angle for true ribbons (Chile)
-      if (gAxis) { var el = gAxis.length / Math.max(1e-6, gAxis.width); if (el > 1.8) variants.push({ path: gAxis.path, widthDeg: gAxis.width, maxAng: el > 3.4 ? 2 : 60 * Math.PI / 180 }); }
+      if (gAxis) { var el = gAxis.length / Math.max(1e-6, gAxis.width); if (el > 1.8) variants.push({ path: gAxis.path, widthDeg: gAxis.width, maxAng: el > 3.4 ? 2 : el > 2.6 ? 60 * Math.PI / 180 : 45 * Math.PI / 180 }); }
       var cls = sizeClass(part.area);
       labelItems.push({ id: 'c:' + code, kind: 'country', cls: cls, m: p._m, ice: !!p._ice, names: names, variants: variants,
         path: (gFlat || gAxis).path, widthDeg: (gFlat || gAxis).width,
-        minZ: Number(p.MIN_LABEL || p.min_label) || (Number(p.LABELRANK) || 5) - 1,
+        minZ: cls <= 3 ? -1 : (Number(p.MIN_LABEL || p.min_label) || (Number(p.LABELRANK) || 5) - 1),
         prio: cls * 8 + (Number(p.LABELRANK) || 5) * 4 - Math.min(9, part.area * 400) });
     });
     keptIds = null; requestDraw(true);
@@ -1108,7 +1114,7 @@
         var g = labelGeometry(part.ring, isOcean ? 'parallel' : 'axis'); if (!g) return;
         var sr = Number(p.scalerank || p.SCALERANK); if (!(sr >= 0)) sr = isOcean ? 0 : 3;
         labelItems.push({ id: 'm:' + name, kind: isOcean ? 'ocean' : 'sea', names: [name], path: g.path, widthDeg: g.width,
-          minZ: isOcean ? -1 : sr + 0.4, prio: isOcean ? sr : 100 + sr * 10 });
+          minZ: isOcean ? -1 : sr + 0.4, prio: isOcean ? 90 + sr : 100 + sr * 10 });
       });
       keptIds = null; requestDraw(true);
     }).catch(function () {});
@@ -1122,7 +1128,7 @@
         var g = labelGeometry(part.ring, 'axis'); if (!g) return;
         var sr = Number(p.scalerank || p.SCALERANK); if (!(sr >= 0)) sr = 3;
         labelItems.push({ id: 'r:' + name, kind: kind, names: [name], path: g.path, widthDeg: g.width,
-          minZ: sr + 0.6, prio: 200 + sr * 10 });
+          minZ: sr + (kind === 'desert' ? 1.6 : 0.6), prio: 200 + sr * 10 });
       });
       keptIds = null; requestDraw(true);
     }).catch(function () {});
@@ -1176,9 +1182,9 @@
     var ang = Math.atan2(dy, dx);
     if (ang > Math.PI / 3 || ang < -Math.PI / 2 - 0.01) {
       pts.reverse(); var tot = cum[cum.length - 1]; cum = cum.map(function (v) { return tot - v; }).reverse();
-      ang = Math.atan2(-dy, -dx);
+      ang = Math.atan2(-dy, -dx); var rev = true;
     }
-    return { pts: pts, cum: cum, Lp: cum[cum.length - 1], ang: ang };
+    return { pts: pts, cum: cum, Lp: cum[cum.length - 1], ang: ang, rev: !!rev };
   }
   function placeGlyphs(P, text, adv, f, spacing, start) {
     var glyphs = [], pos = start, pts = P.pts, cum = P.cum;
@@ -1212,7 +1218,7 @@
     var pa = projection(mid), pb = projection([mid[0], mid[1] + 1]);
     var thickPx = V.widthDeg * ((pa && pb) ? Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) : 1);
     var name = it.names[ch.n].toUpperCase();
-    var lines = ch.two ? splitTwo(name) : [name];
+    var lines = ch.two ? (V.flat ? splitTwo(name) : null) : [name];
     if (!lines) return null;
     // room above and below: letters (and the gap between lines) may use about 60% of the shape's height
     var block = f * (lines.length === 2 ? 2.15 : 1);
@@ -1224,7 +1230,9 @@
       spacing = Math.max(0.04, Math.min(lines.length === 2 ? Math.min(cap, 0.12) : cap, spacing));
       var total = f * (sumAdv + spacing * (text.length - 1));
       if (total > P.Lp * 0.84) return null;                 // side margins
-      var gl = placeGlyphs(P, text, adv, f, spacing, (P.Lp - total) / 2);
+      var cT = V.center == null ? 0.5 : (P.rev ? 1 - V.center : V.center);
+      var st0 = Math.max(P.Lp * 0.08, Math.min(P.Lp * 0.92 - total, cT * P.Lp - total / 2));
+      var gl = placeGlyphs(P, text, adv, f, spacing, st0);
       if (lines.length === 2) {
         var off = (li === 0 ? -0.56 : 0.56) * f * 1.08;
         gl.forEach(function (g) { g.x += -Math.sin(g.a) * off; g.y += Math.cos(g.a) * off; });
@@ -1234,7 +1242,7 @@
     if (mask) for (var g2 = 0; g2 < glyphs.length; g2++) if (!landAt(mask, glyphs[g2].x, glyphs[g2].y)) return null; // no letters in the sea
     return { it: it, st: st, f: f, glyphs: glyphs };
   }
-  function layoutCountry(it, zEq, viewCenter, mask) {
+  function layoutCountry(it, zEq, viewCenter, mask, free) {
     var st = styleFor(it);
     // letter size follows map scale gently: about 4.4 px per degree is a full-window world view on a laptop
     var ppd = projection.scale() * Math.PI / 180;
@@ -1247,7 +1255,7 @@
         for (var sz = 0; sz < nS; sz++) {
           for (var vi = 0; vi < it.variants.length; vi++) {
             var ch = { n: n, sz: sz, vi: vi, two: !!two }, L = tryCountry(it, st, zs, ch, viewCenter, mask);
-            if (L) { if (mask) it._choice = ch; return L; }
+            if (L && (!free || free(L))) { if (mask) it._choice = ch; return L; }
           }
         }
       }
@@ -1319,7 +1327,7 @@
   var WATER_TRIES = [];
   [0.8, 0.62, 0.46, 0.32].forEach(function (fr) { [0, -0.25, 0.25, -0.45, 0.45].forEach(function (sh) { WATER_TRIES.push({ frac: fr, shift: sh }); }); });
   // a small picture of where land is, to keep sea names off it
-  var maskCanvas = document.createElement('canvas'), MASK_S = 0.25;
+  var maskCanvas = document.createElement('canvas'), MASK_S = 0.5;
   function landMask() {
     if (!FP) return null;
     var mw = Math.max(1, Math.round(W * MASK_S)), mh = Math.max(1, Math.round(H * MASK_S));
@@ -1332,7 +1340,7 @@
   function landAt(m, x, y) {
     var ix = Math.round(x * MASK_S), iy = Math.round(y * MASK_S);
     if (ix < 0 || iy < 0 || ix >= m.w || iy >= m.h) return false;
-    return m.d[(iy * m.w + ix) * 4 + 3] > 100;
+    return m.d[(iy * m.w + ix) * 4 + 3] > 25;
   }
   function onLand(L, m) {
     for (var g = 0; g < L.glyphs.length; g++) {
@@ -1360,6 +1368,7 @@
       return false;
     }
     var mask = (!interacting && !warpNow) ? landMask() : null;
+    function clear(Lx) { for (var g = 0; g < Lx.glyphs.length; g++) if (hits(Lx.glyphs[g])) return false; return true; }
     cands.forEach(function (it) {
       var L;
       if (it.kind === 'ocean' || it.kind === 'sea') {
@@ -1368,11 +1377,11 @@
           it._var = 'none';
           for (var vi = 0; vi < WATER_TRIES.length && it._var === 'none'; vi++) {
             var Lt = layoutLabel(it, zEq, viewCenter, WATER_TRIES[vi]);
-            if (Lt && !onLand(Lt, mask)) { L = Lt; it._var = WATER_TRIES[vi]; }
+            if (Lt && !onLand(Lt, mask) && clear(Lt)) { L = Lt; it._var = WATER_TRIES[vi]; }
           }
         } else if (it._var === 'none') return;
         else L = layoutLabel(it, zEq, viewCenter, it._var);
-      } else if (it.kind === 'country') L = layoutCountry(it, zEq, viewCenter, mask);
+      } else if (it.kind === 'country') L = layoutCountry(it, zEq, viewCenter, mask, clear);
       else L = layoutLabel(it, zEq, viewCenter);
       if (!L) return;
       for (var g = 0; g < L.glyphs.length; g++) if (hits(L.glyphs[g])) return;
