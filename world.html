@@ -9,6 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600&family=Source+Serif+4:ital,wght@0,500;0,600;1,400;1,500&display=swap" rel="stylesheet" />
+<!-- lettering candidates (free, Open Font License) -->
+<link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans+SC:wght@500;700&family=Alegreya:ital,wght@1,400;1,500&family=Marcellus&family=Marcellus+SC&family=Rosario:wght@500;600&family=Belleza&family=Tenor+Sans&family=Signika:wght@500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Geologica:wght,SHRP@500,60&display=swap" rel="stylesheet" />
 <title>Zoom Atlas - World View Test</title>
 <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/d3-geo-projection@4.0.0/dist/d3-geo-projection.min.js"></script>
@@ -70,7 +73,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 15</div>
+<div class="tag">World Test 16</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -128,10 +131,23 @@
   </div>
   <div class="row">
     <div class="label">Lettering</div>
-    <button class="chip" data-letter="condensed">Condensed</button>
-    <button class="chip" data-letter="classic">Classic serif</button>
-    <button class="chip" data-letter="light">Light sans</button>
-    <button class="chip" data-letter="bold">Bold sans</button>
+    <select id="font-pick" class="chip" style="padding-right:6px">
+      <option value="alegreya">Alegreya Sans SC</option>
+      <option value="marcellusSC">Marcellus SC</option>
+      <option value="marcellus">Marcellus</option>
+      <option value="belleza">Belleza</option>
+      <option value="tenor">Tenor Sans</option>
+      <option value="rosario">Rosario</option>
+      <option value="signika">Signika</option>
+      <option value="geologica">Geologica (sharpened)</option>
+      <option value="condensed">Barlow Condensed</option>
+      <option value="classic">Source Serif</option>
+      <option value="light">Inter light</option>
+      <option value="bold">Inter bold</option>
+    </select>
+    <button class="chip" id="sc-btn" title="Small caps: first letter full size, the rest small capitals (Alegreya Sans SC and Marcellus SC)">Small caps</button>
+    <button class="chip" data-italic="source">Source Serif italic</button>
+    <button class="chip" data-italic="alegreya">Alegreya italic</button>
   </div>
   <div class="note" id="note"></div>
 </div>
@@ -185,7 +201,7 @@
 
   var state = {
     proj: 'winkel', src: 'physical', palette: 'atlas', blend: 'multiply', style: 'full', shade: false,
-    grid: true, labels: true, iceWhite: true, calm: 0.4, letter: 'condensed', opacity: 0.6, sat: 0.45, con: 1.15, gamma: 1, even: 0,
+    grid: true, labels: true, iceWhite: true, calm: 0.4, letter: 'alegreya', smallCaps: true, italic: 'alegreya', opacity: 0.6, sat: 0.45, con: 1.15, gamma: 1, even: 0,
     lon: 0,   // longitude at the middle of the map (changes when spinning)
     tilt: 20  // latitude at the middle of the globe face
   };
@@ -924,7 +940,16 @@
   // even water color for each relief source (a calm version of that source's own sea color)
   var WATER_TONE = { physical: '#8db6d6', terrain: '#a4c3d8', bluemarble: '#1d3d63', relief: '#24527d' };
   // country lettering choices
+  // sc: the font has small capitals, so "Canada" shows a full-size C and smaller capitals after it
   var LETTERING = {
+    alegreya:    { font: '500 {s}px "Alegreya Sans SC", "Alegreya Sans", sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.08, sc: true },
+    marcellusSC: { font: '400 {s}px "Marcellus SC", Marcellus, serif', tone: true, halo: 'rgba(255,252,245,0.7)', scale: 1.02, sc: true },
+    marcellus:   { font: '400 {s}px Marcellus, serif', tone: true, halo: 'rgba(255,252,245,0.7)', scale: 1 },
+    belleza:     { font: '400 {s}px Belleza, sans-serif', tone: true, halo: 'rgba(255,252,245,0.7)', scale: 1.05 },
+    tenor:       { font: '400 {s}px "Tenor Sans", sans-serif', tone: true, halo: 'rgba(255,252,245,0.7)', scale: 1 },
+    rosario:     { font: '600 {s}px Rosario, sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02 },
+    signika:     { font: '500 {s}px Signika, sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02 },
+    geologica:   { font: '500 {s}px Geologica, sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 0.98 },
     condensed: { font: '600 {s}px "Barlow Semi Condensed", "Arial Narrow", sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.08 },
     classic: { font: '600 {s}px "Source Serif 4", Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1 },
     light:   { font: '500 {s}px Inter, "Helvetica Neue", Arial, sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 0.95 },
@@ -1150,14 +1175,15 @@
       var lt = LETTERING[state.letter] || LETTERING.condensed;
       // text in a deep shade of the country's own color reads as part of the map, like hand lettering
       var col = lt.tone && state.opacity > 0.15 ? (it.ice && state.iceWhite ? '#34424e' : darkOf(PALETTES[state.palette][it.m] || '#888888')) : (lt.color || '#2b2622');
-      return { font: lt.font, color: col, halo: lt.halo, caps: true, minPx: 7.5, scale: lt.scale };
+      return { font: lt.font, color: col, halo: lt.halo, caps: !(lt.sc && state.smallCaps), minPx: 7.5, scale: lt.scale };
     }
+    var ital = state.italic === 'alegreya' ? s.font.replace('"Source Serif 4"', 'Alegreya') : s.font;
     if (it.kind === 'ocean' || it.kind === 'sea') {
       // pale letters on dark water, deep blue letters on light water
       var dark = state.src === 'relief' || state.src === 'bluemarble';
-      return Object.assign({}, s, { color: dark ? 'rgba(214,231,246,0.92)' : '#2c5d87' });
+      return Object.assign({}, s, { font: ital, color: dark ? 'rgba(214,231,246,0.92)' : '#2c5d87' });
     }
-    return s;
+    return ital === s.font ? s : Object.assign({}, s, { font: ital });
   }
   var fontsReady = false;
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fontsReady = true; advCache = {}; requestDraw(true); });
@@ -1217,7 +1243,7 @@
     var mid = V.path[Math.floor(V.path.length / 2)];
     var pa = projection(mid), pb = projection([mid[0], mid[1] + 1]);
     var thickPx = V.widthDeg * ((pa && pb) ? Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) : 1);
-    var name = it.names[ch.n].toUpperCase();
+    var name = st.caps ? it.names[ch.n].toUpperCase() : it.names[ch.n];
     var lines = ch.two ? (V.flat ? splitTwo(name) : null) : [name];
     if (!lines) return null;
     // room above and below: letters (and the gap between lines) may use about 60% of the shape's height
@@ -1554,7 +1580,10 @@
   function syncButtons() {
     function mark(attr, val) { document.querySelectorAll('[' + attr + ']').forEach(function (b) { b.classList.toggle('active', b.getAttribute(attr) === String(val)); }); }
     mark('data-proj', state.proj); mark('data-src', state.src); mark('data-pal', state.palette);
-    mark('data-blend', state.blend); mark('data-style', state.style); mark('data-letter', state.letter);
+    mark('data-blend', state.blend); mark('data-style', state.style); mark('data-italic', state.italic);
+    document.getElementById('font-pick').value = state.letter;
+    document.getElementById('sc-btn').classList.toggle('active', state.smallCaps);
+    document.getElementById('sc-btn').style.opacity = (LETTERING[state.letter] || {}).sc ? 1 : 0.45;
     document.querySelectorAll('[data-center]').forEach(function (b) { b.classList.remove('active'); });
     document.getElementById('grid-btn').classList.toggle('active', state.grid);
     document.getElementById('labels-btn').classList.toggle('active', state.labels);
@@ -1579,7 +1608,21 @@
   on('[data-style]', function (b) { state.style = b.dataset.style; syncButtons(); requestDraw(true); });
   on('#shade-btn', function () { state.shade = !state.shade; syncButtons(); useSources(); });
   on('#grid-btn', function () { state.grid = !state.grid; syncButtons(); requestDraw(true); });
-  on('[data-letter]', function (b) { state.letter = b.dataset.letter; advCache = {}; labelItems.forEach(function (it) { delete it._choice; }); syncButtons(); requestDraw(true); });
+  // web fonts download only when first used, so load the chosen one, then re-measure and redraw
+  function relabel() {
+    advCache = {}; labelItems.forEach(function (it) { delete it._choice; delete it._var; }); keptIds = null;
+    syncButtons(); requestDraw(true);
+  }
+  function useFonts() {
+    var fonts = [(LETTERING[state.letter] || LETTERING.alegreya).font.replace('{s}', '16'),
+      state.italic === 'alegreya' ? 'italic 500 16px Alegreya' : 'italic 500 16px "Source Serif 4"'];
+    if (document.fonts && document.fonts.load) Promise.all(fonts.map(function (f) { return document.fonts.load(f, 'ABCabc'); })).then(relabel, relabel);
+    relabel();
+  }
+  document.getElementById('font-pick').addEventListener('change', function (e) { state.letter = e.target.value; useFonts(); });
+  on('#sc-btn', function () { state.smallCaps = !state.smallCaps; relabel(); });
+  on('[data-italic]', function (b) { state.italic = b.dataset.italic; useFonts(); });
+  useFonts();
   on('#labels-btn', function () { state.labels = !state.labels; syncButtons(); requestDraw(true); });
   on('[data-center]', function (b) {
     stopMomentum(); state.lon = Number(b.dataset.center);
