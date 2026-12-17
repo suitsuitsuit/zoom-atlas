@@ -73,7 +73,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 37</div>
+<div class="tag">World Test 38</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -298,6 +298,7 @@
       applyView();
       var p = projection(v.ll), a = mapArea();
       if (p && isFinite(p[0])) { transform.x = a.cx - p[0]; transform.y = a.cy - p[1]; }
+      clampY();   // e.g. the phone's browser bar appearing or hiding resizes the page: keep the map filling the screen
     }
     requestDraw(true);
   }
@@ -1203,15 +1204,15 @@
         // oceans split at the equator (North/South) are named once as a whole; the halves appear when zoomed in
         var half = isOcean && /^(north|south) (atlantic|pacific)/i.test(name);
         labelItems.push({ id: 'm:' + name, kind: isOcean ? 'ocean' : 'sea', sub: cls, major: major, marginal: marginal, names: [name], path: g.path, widthDeg: g.width,
-          anchors: ancW.anchors, cent: ancW.cent, minZ: -1,
+          anchors: ancW.anchors, cent: ancW.cent, minZ: -1, geoms: [f.geometry],
           minPpd: half ? 10 : isOcean || major ? 0 : narrowW ? 11 : 6.5, tier: isOcean || major ? (isOcean ? 0 : 1) : narrowW || marginal ? 3 : 2,
           prio: isOcean ? (half ? 95 : 90) + sr : 100 + sr * 10 });
         if (half) {
           var whole = name.replace(/^(north|south) /i, '').replace(/^\w/, function (ch) { return ch.toUpperCase(); });
           var W0 = labelItems.filter(function (q) { return q.id === 'm:' + whole; })[0];
           if (!W0) labelItems.push(W0 = { id: 'm:' + whole, kind: 'ocean', sub: 'ocean', names: [whole], path: g.path, widthDeg: g.width,
-            anchors: [], cent: ancW.cent, minZ: -1, maxPpd: 10, tier: 0, prio: 88 });
-          W0.anchors = W0.anchors.concat(ancW.anchors);
+            anchors: [], geoms: [], cent: ancW.cent, minZ: -1, maxPpd: 10, tier: 0, prio: 88 });
+          W0.anchors = W0.anchors.concat(ancW.anchors); W0.geoms.push(f.geometry);
         }
       });
       keptIds = null; requestDraw(true);
@@ -1848,7 +1849,7 @@
   }
   // the stretch of open water along a latitude that is visible on screen; returns the middle of the stretch that holds the
   // preferred longitude (or the widest one). Tiny islands (a degree or two) don't break a stretch.
-  function waterRunCenter(lat, prefLon) {
+  function waterRunCenter(lat, prefLon, geoms) {
     var runs = [], cur = null, gap = 0;
     for (var d = -179; d <= 179; d += 1) {
       var lon = ((state.lon + d + 540) % 360) - 180, p = projection([lon, lat]);
@@ -1859,6 +1860,18 @@
       else if (cur) { runs.push(cur); cur = null; gap = 0; }
     }
     if (cur) runs.push(cur);
+    // only stretches that are actually this ocean (Pacific water, not the Atlantic) count
+    var inOcean = function (r) {
+      if (!geoms || !geoms.length) return true;
+      var mid = r.pts[Math.floor(r.pts.length / 2)], ll = [((state.lon + mid.d + 540) % 360) - 180, lat];
+      for (var g = 0; g < geoms.length; g++) {
+        var G = geoms[g];
+        if (G._inv === undefined) G._inv = d3.geoArea(G) > 2 * Math.PI;   // rings wound the other way describe the rest of the globe
+        if (d3.geoContains(G, ll) !== G._inv) return true;
+      }
+      return false;
+    };
+    runs = runs.filter(inOcean);
     if (!runs.length) return null;
     var pd = ((prefLon - state.lon + 540) % 360) - 180;
     var len = function (r) { var a = r.pts[0], b = r.pts[r.pts.length - 1]; return Math.hypot(b.x - a.x, b.y - a.y); };
@@ -1969,7 +1982,7 @@
     if (it.kind === 'ocean' && ov && ov.a) {
       var lats = [0, 5, -5, 10, -10].map(function (d) { return ov.a[1] + d; });
       for (var li2 = 0; li2 < lats.length; li2++) {
-        var ra = waterRunCenter(lats[li2], ov.a[0]); if (!ra) continue;
+        var ra = waterRunCenter(lats[li2], ov.a[0], it.geoms); if (!ra) continue;
         for (var rb = 0; rb < blocks.length; rb++) {
           var rch = { bi: rb, a: ra, th: 0 }, rE = evaluate(blocks[rb], pathFor(rch, blocks[rb]), true);
           if (rE && (!free || free(rE.gl))) { it._choice = rch; return { it: it, st: st, f: blocks[rb].f, glyphs: rE.gl }; }
