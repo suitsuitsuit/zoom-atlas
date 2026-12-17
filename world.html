@@ -73,7 +73,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 29</div>
+<div class="tag">World Test 31</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -1807,8 +1807,8 @@
   var OVERRIDES = {
     'm:Atlantic Ocean': { a: [-42, 24], tilt: 0 },
     'm:Pacific Ocean': { a: [-174, 33], tilt: 0 },   // north of Hawaii, midway between Japan and California
-    'u:Europe': { a: [36, 53], tilt: 0 },   // starts about where the last E used to sit
-    'u:Asia': { a: [110, 43], tilt: 0 },   // around Inner Mongolia
+    'u:Europe': { a: [36, 53], tilt: 12 },   // gentle rise to the northeast, along Europe's main axis (change 12 to 0 for level)
+    'u:Asia': { a: [95, 44], tilt: 0 },   // centered between the Caspian's east shore (~52E) and the Pacific coast at Svetlaya (~138E)
     'u:Africa': { a: [21, 10], tilt: 0 },   // level with the Horn
     'u:North America': { a: [-100, 44], tilt: 0 },
     'u:Australia': { a: [134, -25], tilt: 0 },
