@@ -73,7 +73,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 43</div>
+<div class="tag">World Test 44</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -890,7 +890,8 @@
 
     if (FP && UE) {
       // country lines faint; the outline of each shown country / region / continent strong
-      c.strokeStyle = 'rgba(55,44,35,0.28)'; c.lineWidth = 0.5; c.stroke(FP.all);
+      // at world view (continents shown) the country lines inside a continent nearly fade away
+      c.strokeStyle = DISP.cont < 0 ? 'rgba(55,44,35,0.09)' : 'rgba(55,44,35,0.28)'; c.lineWidth = 0.5; c.stroke(FP.all);
       c.strokeStyle = 'rgba(55,44,35,0.8)'; c.lineWidth = Math.min(1.6, 0.6 + 0.22 * transform.k);
       UE.list.forEach(function (u) { c.stroke(u.outline); });
     } else if (FP) {
@@ -1817,7 +1818,7 @@
     'u:Europe': { line: [[9.19, 45.46], [50.88, 57.52]] },   // the Monaco–Kazan line shifted up-right: Milan to a point north of Kazan
     'u:Asia': { a: [95, 44], tilt: 0 },   // centered between the Caspian's east shore (~52E) and the Pacific coast at Svetlaya (~138E)
     'u:Africa': { a: [21, 10], tilt: 0 },   // level with the Horn
-    'u:North America': { a: [-100, 44], tilt: 0 },
+    'u:North America': { a: [-97.8, 46], tilt: 0 },   // just over the Great Plains; the A reaches the border at Sault Ste. Marie
     'u:Australia': { a: [134, -25], tilt: 0 },
     'm:North Atlantic Ocean': { a: [-42, 31], tilt: 0 },
     'm:South Atlantic Ocean': { a: [-17, -24], tilt: 0 },
@@ -1965,7 +1966,9 @@
       return { gl: gl, score: Math.min(minC / B.f, 1) - 1.4 * vb - (it.kind === 'ocean' ? 0.2 : 0.7) * hb - 0.35 * cd };
     }
     // 1. a hand-placed spot, if there is one and it fits on the map
-    var ov = OVERRIDES[it.id];
+    // Natural Earth writes some ocean names in capitals (INDIAN OCEAN, SOUTHERN OCEAN): match the table without case
+    if (!OVERRIDES._lc) { OVERRIDES._lc = {}; Object.keys(OVERRIDES).forEach(function (k) { if (k !== '_lc') OVERRIDES._lc[k.toLowerCase()] = OVERRIDES[k]; }); }
+    var ov = OVERRIDES._lc[it.id.toLowerCase()];
     if (ov && ov.line && visible(ov.line[0]) && visible(ov.line[1])) {
       for (var lb = 0; lb < blocks.length; lb++) {
         var lch = { bi: lb, line: ov.line }, lE = evaluate(blocks[lb], pathFor(lch, blocks[lb]), false);
