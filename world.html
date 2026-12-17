@@ -73,7 +73,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 34</div>
+<div class="tag">World Test 35</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -1807,7 +1807,9 @@
   // line: [[lon, lat], [lon, lat]] instead: the name sits on the straight on-screen line between two places, centered on its middle
   var OVERRIDES = {
     'm:Atlantic Ocean': { a: [-42, 24], tilt: 0 },
-    'm:Pacific Ocean': { a: [-174, 33], tilt: 0 },   // north of Hawaii, midway between Japan and California
+    'm:Pacific Ocean': { a: [-160, 11], tilt: 0 },   // just below Hawaii, in the middle of the open Pacific
+    // Arctic: on the map's middle meridian in open water if there's room; otherwise high up, between the map's top and Greenland's tip
+    'm:Arctic Ocean': { tries: [{ mapCenter: true, lat: 79, strict: true }, { mapCenter: true, lat: 86.8 }] },
     'u:Europe': { line: [[9.19, 45.46], [50.88, 57.52]] },   // the Monaco–Kazan line shifted up-right: Milan to a point north of Kazan
     'u:Asia': { a: [95, 44], tilt: 0 },   // centered between the Caspian's east shore (~52E) and the Pacific coast at Svetlaya (~138E)
     'u:Africa': { a: [21, 10], tilt: 0 },   // level with the Horn
@@ -1908,15 +1910,20 @@
         if (lE && (!free || free(lE.gl))) { it._choice = lch; return { it: it, st: st, f: blocks[lb].f, glyphs: lE.gl }; }
       }
     }
-    if (ov && ov.a && visible(ov.a)) {
+    // an entry may list several tries in order; mapCenter: true puts the spot on the map's middle meridian;
+    // strict: true asks the usual margin from land (for a try that should give way when land is close)
+    var tries = ov ? (ov.tries || (ov.a ? [ov] : [])) : [];
+    for (var tI = 0; tI < tries.length; tI++) {
+      var T = tries[tI], ta = T.mapCenter ? [state.lon, T.lat] : T.a;
+      if (!ta || !visible(ta)) continue;
       for (var ob = 0; ob < blocks.length; ob++) {
-        var oa = ov.a;
-        if (ov.end) {   // the spot is where the name ends: move its middle west by half the name's length
-          var p0 = projection(ov.a), p1 = projection([ov.a[0] - 1, ov.a[1]]);
+        var oa = ta;
+        if (T.end) {   // the spot is where the name ends: move its middle west by half the name's length
+          var p0 = projection(ta), p1 = projection([ta[0] - 1, ta[1]]);
           var pxLon = p0 && p1 ? Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) : 4;
-          oa = [ov.a[0] - (blocks[ob].width / 2) / Math.max(0.2, pxLon), ov.a[1]];
+          oa = [ta[0] - (blocks[ob].width / 2) / Math.max(0.2, pxLon), ta[1]];
         }
-        var och = { bi: ob, a: oa, th: ov.tilt * DEG }, oE = evaluate(blocks[ob], pathFor(och, blocks[ob]), false);
+        var och = { bi: ob, a: oa, th: (T.tilt || 0) * DEG }, oE = evaluate(blocks[ob], pathFor(och, blocks[ob]), !!T.strict);
         if (oE && (!free || free(oE.gl))) { it._choice = och; return { it: it, st: st, f: blocks[ob].f, glyphs: oE.gl }; }
       }
     }
