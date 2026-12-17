@@ -73,7 +73,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 42</div>
+<div class="tag">World Test 43</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -1915,8 +1915,11 @@
         if (ang > Math.PI / 3) ang -= Math.PI; else if (ang < -Math.PI / 2 - 0.01) ang += Math.PI;   // always readable
         return screenPath([(q1[0] + q2[0]) / 2, (q1[1] + q2[1]) / 2], ang, B.width / 2 + 2);
       }
-      var p = projection(ch.a), pb = projection([ch.a[0], ch.a[1] + 0.5]);
+      // how many degrees the name needs: measured both along the meridian and along the parallel, the smaller scale wins
+      // (far south, a degree of longitude is much shorter on screen than a degree of latitude)
+      var p = projection(ch.a), pb = projection([ch.a[0], ch.a[1] + 0.5]), pc = projection([ch.a[0] + 0.5, ch.a[1]]);
       var ppd = p && pb ? Math.hypot(pb[0] - p[0], pb[1] - p[1]) * 2 : 1;
+      if (p && pc) ppd = Math.min(ppd, Math.hypot(pc[0] - p[0], pc[1] - p[1]) * 2);
       return projectPath(linePath(ch.a, ch.th, (B.width / 2) / Math.max(0.2, ppd) * 1.5 + 0.3), viewCenter);
     }
     function visible(a) { return !(state.proj === 'ortho' && d3.geoDistance(a, viewCenter) > Math.PI / 2 - 0.1); }
@@ -1936,7 +1939,7 @@
     }
     var allowed = shapeTest(it, own, hullPts);
     // check one arrangement; returns its score, or null if it does not fit
-    var WHY = (location.search.match(/[?&]why=([^&]*)/) || [])[1], why = WHY && decodeURIComponent(WHY).toLowerCase() === it.names[0].toLowerCase(), whyR = '';
+    var WHY = (location.search.match(/[?&]why=([^&]*)/) || [])[1], why = WHY && it.names[0].toLowerCase().indexOf(decodeURIComponent(WHY).toLowerCase().replace(/0/g, 'o')) === 0, whyR = '';
     function evaluate(B, P, strict) {
       whyR = 'path';
       if (!P || P.Lp < B.width) return null;
@@ -2030,7 +2033,8 @@
         }
       }
     }
-    // 2. the rules: spots inside the shape with the most room
+    if (why) console.log('[why] ' + it.names[0] + ': no hand spot worked; placed by the general rules');
+    // 3. the rules: spots inside the shape with the most room
     var spots = [];
     for (var i = 0; i < it.anchors.length; i++) {
       var a = it.anchors[i]; if (!visible(a)) continue;
