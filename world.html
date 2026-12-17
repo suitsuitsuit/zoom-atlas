@@ -73,7 +73,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 40</div>
+<div class="tag">World Test 42</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -898,10 +898,9 @@
     }
     if (countries) {
       // continental divides: a fine dashed line that stays at every zoom level
-      c.save(); c.setLineDash([5, 3.5]); c.lineCap = 'round';
+      c.save(); c.setLineDash([3, 3]); c.lineCap = 'round';
       c.beginPath(); path({ type: 'MultiLineString', coordinates: DIVIDES });
-      c.strokeStyle = 'rgba(255,252,245,0.7)'; c.lineWidth = 2.6; c.stroke();
-      c.strokeStyle = 'rgba(70,52,40,0.85)'; c.lineWidth = 1.1; c.stroke();
+      c.strokeStyle = 'rgba(55,44,35,0.5)'; c.lineWidth = 0.8; c.stroke();
       c.restore();
     }
     c.beginPath(); path({ type: 'Sphere' });
@@ -1606,9 +1605,9 @@
   // continental divides, drawn as their own dashed line at every zoom (conventional lines)
   var DIVIDES = [
     // Europe / Asia: Ural Mountains, Ural River, Caspian Sea, Greater Caucasus, Black Sea, Bosporus, Dardanelles
-    [[66.6, 69.0], [65.0, 67.5], [63.5, 65.5], [60.5, 63.5], [59.5, 61.5], [59.3, 60.0], [58.8, 58.5], [59.2, 57.0], [58.8, 55.5], [58.6, 54.0], [58.6, 51.2],
-     [55.1, 51.8], [51.4, 51.2], [51.6, 50.0], [51.9, 48.5], [51.9, 47.1], [49.6, 41.6], [48.6, 41.5], [47.0, 42.0], [45.0, 42.6], [43.5, 42.9], [42.5, 43.1],
-     [41.0, 43.3], [40.0, 43.4], [29.1, 41.2], [29.0, 41.0], [28.0, 40.7], [26.7, 40.3], [26.2, 40.0]],
+    // only through Russia along the Urals (the same line that splits Russia's shading), down to the Kazakh border at Orsk.
+    // Everywhere else the change of shading follows country borders, which are already drawn.
+    [[66.6, 69.0], [65.0, 67.5], [63.5, 65.5], [60.5, 63.5], [59.5, 61.5], [59.3, 60.0], [58.8, 58.5], [59.2, 57.0], [58.8, 55.5], [58.6, 54.0], [58.6, 51.2]],
     // North / South America: the Panama–Colombia border
     [[-77.9, 7.2], [-77.7, 7.6], [-77.4, 8.1], [-77.36, 8.67]]
   ];
@@ -1807,8 +1806,8 @@
   // a: [longitude, latitude] of the name's middle; tilt: degrees from the parallel (+ = rising to the east)
   // line: [[lon, lat], [lon, lat]] instead: the name sits on the straight on-screen line between two places, centered on its middle
   var OVERRIDES = {
-    'm:Atlantic Ocean': { a: [-42, 24], tilt: 0 },
-    'm:Pacific Ocean': { a: [-160, 11], tilt: 0 },   // just below Hawaii, in the middle of the open Pacific
+    'm:Atlantic Ocean': { a: [-42, 23.44], dir: 1, tilt: 0 },   // just above the Tropic of Cancer, the usual gap above the line
+    'm:Pacific Ocean': { a: [-160, 0], dir: 1, tilt: 0 },   // just above the equator, centered in the open water on screen
     // Arctic: on the map's middle meridian in open water if there's room; otherwise high up, between the map's top and Greenland's tip
     // Southern: centered on the map's middle meridian when that is open water with room; when the middle is the narrow
     // Drake Passage (or other land is close), it slides along the same latitude to the nearest open stretch
@@ -1880,6 +1879,26 @@
     best.pts.forEach(function (q) { if (Math.abs(q.x - mx) < Math.abs(mid.x - mx)) mid = q; });
     return [((state.lon + mid.d + 540) % 360) - 180, lat];
   }
+  // with lat/long lines on, an ocean name keeps clear of every drawn parallel (grid, equator, tropics, polar circles):
+  // at least about 0.7 of a letter height between the line and the letters. Moves the name the least it can.
+  var DRAWN_LATS = [-75, -60, -45, -30, -15, 0, 15, 30, 45, 60, 75].concat(SPECIAL);
+  function clearLat(lon, lat, f, dir) {
+    if (!state.grid && !dir) return lat;
+    var need = f * 0.42 + f * 0.7, best = null;
+    var yAt = function (L) { var q = projection([lon, L]); return q && isFinite(q[1]) ? q[1] : null; };
+    for (var i = 0; i <= 120; i++) {
+      for (var sgn = -1; sgn <= 1; sgn += 2) {
+        if (i === 0 && sgn > 0) continue;
+        var L = lat + sgn * i * 0.1; if (dir && sgn * dir < 0 && i > 0) continue;
+        var y = yAt(L); if (y === null) continue;
+        var ok = true;
+        for (var k = 0; k < DRAWN_LATS.length; k++) { var yl = yAt(DRAWN_LATS[k]); if (yl !== null && Math.abs(yl - y) < need) { ok = false; break; } }
+        if (ok) { best = L; break; }
+      }
+      if (best !== null) break;
+    }
+    return best === null ? lat : best;
+  }
   function rel(x) { x = ((x % Math.PI) + Math.PI) % Math.PI; return Math.min(x, Math.PI - x); }
   function engineLayout(it, st, zs, viewCenter, free) {
     var own = it.kind === 'country' ? it.fi + 2 : it.kind === 'unit' ? (it.lvl === 'cont' ? 3000 : 2000) + it.ui : 1;
@@ -1917,7 +1936,9 @@
     }
     var allowed = shapeTest(it, own, hullPts);
     // check one arrangement; returns its score, or null if it does not fit
+    var WHY = (location.search.match(/[?&]why=([^&]*)/) || [])[1], why = WHY && decodeURIComponent(WHY).toLowerCase() === it.names[0].toLowerCase(), whyR = '';
     function evaluate(B, P, strict) {
+      whyR = 'path';
       if (!P || P.Lp < B.width) return null;
       for (var k = 1; k < P.pts.length; k++) {
         var sa = Math.atan2(P.pts[k][1] - P.pts[k - 1][1], P.pts[k][0] - P.pts[k - 1][0]);
@@ -1926,10 +1947,10 @@
       var gl = blockGlyphs(B, P), minC = Infinity;
       for (var g = 0; g < gl.length; g++) {
         var gi = midx(gl[g].x, gl[g].y);
-        if (!allowed(gi, gl[g].x, gl[g].y)) return null;
+        if (!allowed(gi, gl[g].x, gl[g].y)) { whyR = 'letter off its water/land at ' + Math.round(gl[g].x) + ',' + Math.round(gl[g].y) + ' (id ' + (gi < 0 ? 'off-screen' : M.ids[gi]) + ')'; return null; }
         if (M.ids[gi] === own) { var cl = M.dt[gi] / ID_S - B.f * 0.38 * (gl[g].s || 1); if (cl < minC) minC = cl; }
       }
-      if (strict && !hullPts && minC < (strict === true ? pad : strict) * B.f) return null;
+      if (strict && !hullPts && minC < (strict === true ? pad : strict) * B.f) { whyR = 'too close to land (' + (minC / B.f).toFixed(2) + ' < ' + (strict === true ? pad : strict) + ')'; return null; }
       if (hullPts) return { gl: gl, score: 0 };
       var mx = d3.mean(gl, function (q) { return q.x; }), my = d3.mean(gl, function (q) { return q.y; }), an = P.ang;
       var up = rayTo(mx, my, Math.sin(an), -Math.cos(an), own), dn = rayTo(mx, my, -Math.sin(an), Math.cos(an), own);
@@ -1949,8 +1970,9 @@
       }
     }
     function take(ch, B, strict) {
-      var E = evaluate(B, pathFor(ch, B), strict);
-      if (E && (!free || free(E.gl))) { it._choice = ch; return { it: it, st: st, f: B.f, glyphs: E.gl }; }
+      var E = evaluate(B, pathFor(ch, B), strict), clash = E && free && !free(E.gl);
+      if (why) console.log('[why] ' + it.names[0] + ' at ' + (ch.a ? ch.a.map(function (v) { return v.toFixed(1); }).join(', ') : 'line') + ' margin ' + strict + ': ' + (!E ? whyR : clash ? 'overlaps another name' : 'OK'));
+      if (E && !clash) { it._choice = ch; return { it: it, st: st, f: B.f, glyphs: E.gl }; }
       return null;
     }
     // 1. oceans with a home latitude: center the name in this ocean's open water at that latitude, as seen on screen
@@ -1958,10 +1980,15 @@
     if (it.kind === 'ocean' && ov && ov.a) {
       var lats = [0, 5, -5, 10, -10].map(function (d) { return ov.a[1] + d; });
       for (var li2 = 0; li2 < lats.length; li2++) {
-        var ra = waterRunCenter(lats[li2], ov.a[0], it.geoms); if (!ra) continue;
-        for (var rb = 0; rb < blocks.length; rb++) { var got = take({ bi: rb, a: ra, th: 0 }, blocks[rb], true); if (got) return got; }
-        // at the home latitude, small islands near the name (Mauritius, Rodrigues) don't push it away; it keeps a small margin
-        if (li2 === 0) for (var rb2 = 0; rb2 < blocks.length; rb2++) { var got1 = take({ bi: rb2, a: ra, th: 0 }, blocks[rb2], 0.15); if (got1) return got1; }
+        for (var rb = 0; rb < blocks.length; rb++) {
+          var la = clearLat(ov.a[0], lats[li2], blocks[rb].f, li2 === 0 ? ov.dir : 0);
+          var ra = waterRunCenter(la, ov.a[0], it.geoms);
+          if (ra) { var got = take({ bi: rb, a: ra, th: 0 }, blocks[rb], true); if (got) return got; }
+          if (li2 > 0) continue;
+          // at the home latitude, small islands near the name (Mauritius, Rodrigues) don't push it away; it keeps a small margin
+          if (ra) { var got1 = take({ bi: rb, a: ra, th: 0 }, blocks[rb], 0.15); if (got1) return got1; }
+          var got0 = take({ bi: rb, a: [ov.a[0], la], th: 0 }, blocks[rb], 0.15); if (got0) return got0;
+        }
       }
     }
     // 2. hand-placed spots. An entry may list several tries in order. screenCenter: true puts the spot under the middle of
@@ -1977,10 +2004,10 @@
       if (!ta || !visible(ta)) continue;
       for (var ob = 0; ob < blocks.length; ob++) {
         if (T.below !== undefined) {   // the name's middle sits half its height plus a gap under that latitude, at this size
-          var pL = projection([ta[0], T.below]), iv = pL && projection.invert ? projection.invert([pL[0], pL[1] + T.gap + blocks[ob].f * 0.42]) : null;
+          var pL = projection([ta[0], T.below]), iv = pL && projection.invert ? projection.invert([pL[0], pL[1] + Math.max(T.gap, blocks[ob].f * 0.7) + blocks[ob].f * 0.42]) : null;
           if (!iv || !isFinite(iv[1])) continue;
           ta = [ta[0], iv[1]];
-        }
+        } else if (it.kind === 'ocean' && !T.line) ta = [ta[0], clearLat(ta[0], (T.a || ta)[1], blocks[ob].f, T.dir)];
         var cands0 = [ta];
         if (T.avoid) {
           var pA = projection(ta), pB = projection([ta[0] + 1, ta[1]]);
@@ -2243,7 +2270,8 @@
         return DISP.cont === SUBS[it.ui].cont && DISP.sub !== it.ui;
       }
       if (it.kind === 'country' && focusOn) return countryShown(it.fi);
-      if (it.marginal && (focusOn ? DISP.cont < 0 : ppdNow < 9)) return false;   // world view: oceans and the seas ringed by land only
+      // world view: continents and oceans only. Seas, mountain ranges and deserts come in once a continent is in focus
+      if ((it.kind === 'sea' || it.id.indexOf('r:') === 0) && (focusOn ? DISP.cont < 0 : ppdNow < 9)) return false;
       return true;
     });
     if (interacting && keptIds) cands = cands.filter(function (it) { return keptIds[it.id]; });
@@ -2561,7 +2589,6 @@
     if (state.proj !== 'ortho') {
       var pk = projection(keep.ll);
       if (pk && isFinite(pk[0])) { transform.x += W / 2 - pk[0]; transform.y += H / 2 - pk[1]; }
-      clampY();
     }
     requestDraw(true);
   });
