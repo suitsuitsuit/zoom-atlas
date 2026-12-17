@@ -73,7 +73,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 27</div>
+<div class="tag">World Test 29</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -1670,10 +1670,17 @@
     if (updateFocus(ids, n)) { focusChanged = true; labelItems.forEach(function (it) { delete it._choice; }); keptIds = null; }
     // second pass: paint each shown country / region / continent as one shape, so countries inside a continent
     // leave no seams (the label engine then sees a continent as one open area)
-    var UEm = unitEntries(true);
+    var UEm = unitEntries(false);
     ic.setTransform(1, 0, 0, 1, 0, 0); ic.clearRect(0, 0, w, h); ic.setTransform(ID_S, 0, 0, ID_S, 0, 0);
     ic.fillStyle = 'rgb(1,0,0)'; ic.fill(sp);
     UEm.list.forEach(function (u) { ic.fillStyle = 'rgb(' + (u.uid & 255) + ',' + (u.uid >> 8) + ',0)'; ic.fill(u.path); });
+    // white ice (Greenland, Antarctica) is not part of a continent's colored area, so continent and region names stay off it;
+    // shown as a country it carries its own number, so its own name can still go there
+    if (state.iceWhite) PIECES.forEach(function (pc, pi) {
+      var f = countries.features[pc.fi]; if (!f.properties._ice) return;
+      var uid = uidOfPiece(pi), id = uid < 2000 ? uid : 4095;
+      ic.fillStyle = 'rgb(' + (id & 255) + ',' + (id >> 8) + ',0)'; ic.fill(piecePath(pi));
+    });
     d = ic.getImageData(0, 0, w, h).data;
     for (var i2 = 0; i2 < n; i2++) ids[i2] = d[i2 * 4 + 3] < 250 ? -1 : d[i2 * 4] + 256 * d[i2 * 4 + 1];
     for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
@@ -1800,8 +1807,8 @@
   var OVERRIDES = {
     'm:Atlantic Ocean': { a: [-42, 24], tilt: 0 },
     'm:Pacific Ocean': { a: [-174, 33], tilt: 0 },   // north of Hawaii, midway between Japan and California
-    'u:Europe': { a: [14, 50], tilt: 0 },
-    'u:Asia': { a: [98, 37], tilt: 0 },
+    'u:Europe': { a: [36, 53], tilt: 0 },   // starts about where the last E used to sit
+    'u:Asia': { a: [110, 43], tilt: 0 },   // around Inner Mongolia
     'u:Africa': { a: [21, 10], tilt: 0 },   // level with the Horn
     'u:North America': { a: [-100, 44], tilt: 0 },
     'u:Australia': { a: [134, -25], tilt: 0 },
@@ -1811,7 +1818,7 @@
     'm:South Pacific Ocean': { a: [-125, -28], tilt: 0 },
     'm:Indian Ocean': { a: [76, -12], tilt: 0 },
     'm:Arabian Sea': { a: [64, 15], tilt: 0 },
-    'u:South America': { a: [-36.5, -8], tilt: 0, end: true },   // right end of the name at Recife
+    'u:South America': { a: [-57, -8], tilt: 0 },   // Recife's latitude, centered between the Peruvian coast and Recife
     'c:CAN': { a: [-97, 57], tilt: 0 },
     'c:RUS': { a: [97, 62], tilt: 0 },
     'c:USA': { a: [-99, 39.5], tilt: 0 },
