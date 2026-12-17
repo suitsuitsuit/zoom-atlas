@@ -73,7 +73,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 21</div>
+<div class="tag">World Test 23</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -660,6 +660,7 @@
   var FP = null;
   function buildFramePaths() {
     if (!groups) { FP = null; return; }
+    frameNo++;
     var lv = detailLevel(), gp = [], ice = new Path2D(), all = new Path2D();
     for (var gi = 0; gi < 7; gi++) {
       var p2 = new Path2D(), grp = groups[gi], gpth = d3.geoPath(projection);
@@ -1195,12 +1196,13 @@
         var g = labelGeometry(part.ring, isOcean ? 'parallel' : 'axis'); if (!g) return;
         var sr = Number(p.scalerank || p.SCALERANK); if (!(sr >= 0)) sr = isOcean ? 0 : 3;
         var ancW = interiorAnchors(part.ring, isOcean ? 11 : 9);
-        var narrowW = ['strait', 'channel', 'sound'].indexOf(cls) >= 0, major = cls === 'sea' && sr <= 1;
+        var narrowW = ['strait', 'channel', 'sound'].indexOf(cls) >= 0, marginal = !isOcean && !!MARGINAL[name.toLowerCase()];
+        var major = cls === 'sea' && sr <= 1 && !marginal;
         // oceans split at the equator (North/South) are named once as a whole; the halves appear when zoomed in
         var half = isOcean && /^(north|south) (atlantic|pacific)/i.test(name);
-        labelItems.push({ id: 'm:' + name, kind: isOcean ? 'ocean' : 'sea', sub: cls, major: major, names: [name], path: g.path, widthDeg: g.width,
+        labelItems.push({ id: 'm:' + name, kind: isOcean ? 'ocean' : 'sea', sub: cls, major: major, marginal: marginal, names: [name], path: g.path, widthDeg: g.width,
           anchors: ancW.anchors, cent: ancW.cent, minZ: -1,
-          minPpd: half ? 10 : isOcean || major ? 0 : narrowW ? 11 : 6.5, tier: isOcean || major ? (isOcean ? 0 : 1) : narrowW ? 3 : 2,
+          minPpd: half ? 10 : isOcean || major ? 0 : narrowW ? 11 : 6.5, tier: isOcean || major ? (isOcean ? 0 : 1) : narrowW || marginal ? 3 : 2,
           prio: isOcean ? (half ? 95 : 90) + sr : 100 + sr * 10 });
         if (half) {
           var whole = name.replace(/^(north|south) /i, '').replace(/^\w/, function (ch) { return ch.toUpperCase(); });
@@ -1255,6 +1257,7 @@
     if (it.kind === 'ocean' || it.kind === 'sea') {
       // pale letters on dark water, deep blue letters on light water
       var dark = state.src === 'relief' || state.src === 'bluemarble';
+      if (it.marginal) return Object.assign({}, s, { font: ital, color: dark ? 'rgba(220,235,248,0.72)' : 'rgba(40,86,128,0.7)' });
       return Object.assign({}, s, { font: it.kind === 'sea' ? ital.replace('italic 400', 'italic 500') : ital, color: dark ? 'rgba(220,235,248,0.95)' : (it.kind === 'sea' ? '#1d4a74' : '#245582') });
     }
     return ital === s.font ? s : Object.assign({}, s, { font: ital });
@@ -1376,30 +1379,85 @@
     });
     return SIMPLIFY_TOL.map(function (tol) { return { type: 'MultiLineString', coordinates: lines.map(function (l) { return lineSimplify(l, tol); }) }; });
   }
+  // Russia is split along the Europe–Asia line for continent and region coloring (it stays one country at country level).
+  var URAL = [[66.6, 69.0], [65.0, 67.5], [63.5, 65.5], [60.5, 63.5], [59.5, 61.5], [59.3, 60.0], [58.8, 58.5], [59.2, 57.0], [58.8, 55.5], [58.6, 54.0]];
+  function ruBoundary(lat) {
+    if (lat >= 69) return 66.6;        // north of the Urals: Novaya Zemlya Europe, Yamal Asia
+    if (lat < 47.1) return 60;         // the North Caucasus is Europe; the Far East (Primorye) is Asia
+    if (lat < 54) return 58.6;         // Orenburg and the lower Volga are Europe; the Ural River turns south from Orsk
+    for (var i = 0; i + 1 < URAL.length; i++) {
+      var a = URAL[i], b = URAL[i + 1];
+      if (lat <= a[1] && lat >= b[1]) return a[0] + (b[0] - a[0]) * (lat - a[1]) / (b[1] - a[1]);
+    }
+    return 58.6;
+  }
+  function sideOf(p) { var L = p[0] < 0 ? p[0] + 360 : p[0]; return L - ruBoundary(p[1]); }   // < 0: Europe
+  function clipRing(ring, europe) {
+    var out = [], inside = function (d) { return europe ? d < 0 : d >= 0; };
+    for (var i = 0; i + 1 < ring.length; i++) {
+      var a = ring[i], b = ring[i + 1], da = sideOf(a), db = sideOf(b);
+      if (inside(da)) out.push(a);
+      if (inside(da) !== inside(db)) { var t = da / (da - db); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+    }
+    if (out.length < 3) return null;
+    out.push(out[0]); return out;
+  }
+  function splitGeom(g, europe) {
+    var polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates, res = [];
+    polys.forEach(function (rs) {
+      var ext = clipRing(rs[0], europe); if (!ext) return;
+      var poly = [ext];
+      for (var h = 1; h < rs.length; h++) { var hr = clipRing(rs[h], europe); if (hr) poly.push(hr); }
+      res.push(poly);
+    });
+    return res.length ? { type: 'MultiPolygon', coordinates: res } : null;
+  }
+  // pieces: what gets colored at continent / region level (every country is one piece; Russia is two)
+  var PIECES = [], piecesOf = {}, frameNo = 0;
   function buildUnits(gj) {
-    CONTS = []; SUBS = [];
+    CONTS = []; SUBS = []; PIECES = []; piecesOf = {};
     var cIdx = {}, sIdx = {};
+    function cont(cn) { if (cIdx[cn] === undefined) { cIdx[cn] = CONTS.length; CONTS.push({ name: cn, members: [], subs: [] }); } return cIdx[cn]; }
+    function sub(ci, sn) {
+      var sk = ci + '|' + sn;
+      if (sIdx[sk] === undefined) { sIdx[sk] = SUBS.length; SUBS.push({ name: sn, cont: ci, members: [], k: CONTS[ci].subs.length }); CONTS[ci].subs.push(sIdx[sk]); }
+      return sIdx[sk];
+    }
     gj.features.forEach(function (f, fi) {
       var p = f.properties || {};
       var cn = p.CONTINENT || p.continent || '', rn = p.REGION_UN || p.region_un || '', sn = p.SUBREGION || p.subregion || '';
       if (/seven seas/i.test(cn)) cn = /seven seas/i.test(rn) || !rn ? 'Oceania' : (rn === 'Americas' ? 'South America' : rn);
       if (!cn) cn = 'Oceania';
       if (!sn || /seven seas/i.test(sn)) sn = cn;
-      if (cIdx[cn] === undefined) { cIdx[cn] = CONTS.length; CONTS.push({ name: cn, members: [], subs: [] }); }
-      var sk = cn + '|' + sn;
-      if (sIdx[sk] === undefined) { sIdx[sk] = SUBS.length; SUBS.push({ name: sn, cont: cIdx[cn], members: [], k: CONTS[cIdx[cn]].subs.length }); CONTS[cIdx[cn]].subs.push(sIdx[sk]); }
-      f._ci = cIdx[cn]; f._si = sIdx[sk];
-      CONTS[f._ci].members.push(fi); SUBS[f._si].members.push(fi);
+      f._ci = cont(cn); f._si = sub(f._ci, sn);
+    });
+    gj.features.forEach(function (f, fi) {
+      var code = (f.properties || {}).ADM0_A3 || (f.properties || {}).adm0_a3;
+      piecesOf[fi] = [];
+      var add = function (pc) { piecesOf[fi].push(PIECES.length); PIECES.push(pc); };
+      if (code === 'RUS' && f.geometry && cIdx['Asia'] !== undefined) {
+        var eu = splitGeom(f.geometry, true), as = splitGeom(f.geometry, false), asia = cIdx['Asia'];
+        if (eu) add({ fi: fi, geometry: eu, ci: f._ci, si: f._si, split: true });
+        if (as) add({ fi: fi, geometry: as, ci: asia, si: sub(asia, 'Northern Asia'), split: true });
+      } else add({ fi: fi, geometry: f.geometry, ci: f._ci, si: f._si });
+    });
+    PIECES.forEach(function (pc, pi) {
+      if (pc.split) pc._lv = SIMPLIFY_TOL.map(function (tol) { return tol ? simplifyGeom(pc.geometry, tol) : pc.geometry; });
+      CONTS[pc.ci].members.push(pi); SUBS[pc.si].members.push(pi);
     });
     var unitLabel = function (u, lvl, ui) {
-      var feats = u.members.map(function (fi) { return gj.features[fi]; });
-      u.outline = unitOutline(feats);
+      var pcs = u.members.map(function (pi) { return PIECES[pi]; });
+      u.outline = unitOutline(pcs);
+      if (lvl === 'none') return;
       var anchors = [], polys = [];
-      u.members.forEach(function (fi) {
-        var it = labelItems.filter(function (q) { return q.kind === 'country' && q.fi === fi; })[0];
-        if (it && !it.hull) anchors = anchors.concat(it.anchors);
-        var g = gj.features[fi].geometry; if (!g) return;
-        (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).forEach(function (pc) { polys.push(pc); });
+      pcs.forEach(function (pc) {
+        if (pc.split) { var lp = largestPart(pc.geometry); if (lp) anchors = anchors.concat(interiorAnchors(lp.ring, 9).anchors); }
+        else {
+          var it = labelItems.filter(function (q) { return q.kind === 'country' && q.fi === pc.fi; })[0];
+          if (it && !it.hull) anchors = anchors.concat(it.anchors);
+        }
+        var g = pc.geometry; if (!g) return;
+        (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).forEach(function (pp) { polys.push(pp); });
       });
       if (anchors.length > 160) { var st = anchors.length / 160; anchors = d3.range(160).map(function (i) { return anchors[Math.floor(i * st)]; }); }
       if (/antarctica/i.test(u.name)) return;
@@ -1408,21 +1466,33 @@
     };
     labelItems = labelItems.filter(function (q) { return q.kind !== 'unit'; });
     CONTS.forEach(function (u, i) { unitLabel(u, 'cont', i); });
-    SUBS.forEach(function (u, i) { if (u.name !== CONTS[u.cont].name) unitLabel(u, 'sub', i); else u.outline = unitOutline(u.members.map(function (fi) { return gj.features[fi]; })); });
+    SUBS.forEach(function (u, i) { unitLabel(u, u.name !== CONTS[u.cont].name ? 'sub' : 'none', i); });
   }
-  // what each country is shown as right now: itself, its region, or its continent
+  // what each piece is shown as right now: its country, its region, or its continent
   function focusActive() { return state.focus && CONTS.length && state.blend !== 'coord' && state.blend !== 'natural'; }
-  function unitIdOf(fi) {
-    if (!focusActive()) return fi + 2;
-    var f = countries.features[fi];
-    if (DISP.cont === f._ci) return DISP.sub === f._si ? fi + 2 : 2000 + f._si;
-    return 3000 + f._ci;
+  function countryShown(fi) {
+    if (!focusActive()) return true;
+    if (DISP.cont < 0 || DISP.sub < 0) return false;
+    var ps = piecesOf[fi] || [];
+    for (var i = 0; i < ps.length; i++) { var pc = PIECES[ps[i]]; if (pc.ci === DISP.cont && pc.si === DISP.sub) return true; }
+    return false;
   }
-  function tintedUnit(fi) {
-    if (!focusActive() || DISP.cont < 0) return true;
-    var f = countries.features[fi];
-    if (f._ci !== DISP.cont) return false;
-    return DISP.sub < 0 || f._si === DISP.sub;
+  function uidOfPiece(pi) {
+    var pc = PIECES[pi];
+    if (countryShown(pc.fi)) return pc.fi + 2;
+    return DISP.cont === pc.ci ? 2000 + pc.si : 3000 + pc.ci;
+  }
+  function tintedPiece(pi) {
+    var pc = PIECES[pi];
+    if (!focusActive() || DISP.cont < 0 || countryShown(pc.fi)) return true;
+    if (pc.ci !== DISP.cont) return false;
+    return DISP.sub < 0;
+  }
+  function piecePath(pi) {
+    var pc = PIECES[pi], f = countries.features[pc.fi];
+    if (!pc.split) return f._p2;
+    if (pc._frame !== frameNo) { pc._p2 = new Path2D(); d3.geoPath(projection).context(pc._p2)(pc._lv[detailLevel()]); pc._frame = frameNo; }
+    return pc._p2;
   }
   // colors: continents from the palette; regions are shades of their continent; countries shades of their region
   var SHADE_L = [0, 0.07, -0.06, 0.035, -0.035, 0.1, -0.09], SHADE_H = [0, 10, -10, 18, -18, 5, -5], shadeCache = {};
@@ -1449,7 +1519,7 @@
     for (var i = 0; i < n; i++) { var id = ids[i]; if (id >= 2) { featCnt[id] = (featCnt[id] || 0) + 1; land++; } }
     if (land < n * 0.02) return false;
     var cc = CONTS.map(function () { return 0; }), sc = SUBS.map(function () { return 0; });
-    Object.keys(featCnt).forEach(function (k) { var f = countries.features[k - 2]; if (!f) return; cc[f._ci] += featCnt[k]; sc[f._si] += featCnt[k]; });
+    Object.keys(featCnt).forEach(function (k) { var pc = PIECES[k - 2]; if (!pc) return; cc[pc.ci] += featCnt[k]; sc[pc.si] += featCnt[k]; });
     var tIn = W * H < 700000 ? 0.6 : 0.48, tOut = tIn - 0.12;
     function pick(cur, counts, cands) {
       if (cur >= 0 && counts[cur] / land >= tOut && counts[cur] / n >= 0.15) return cur;
@@ -1495,16 +1565,22 @@
   var UE = null;
   function unitEntries() {
     var lv = detailLevel(), map = {}, list = [], gp = d3.geoPath(projection);
-    countries.features.forEach(function (f, fi) {
+    PIECES.forEach(function (pc, pi) {
+      var f = countries.features[pc.fi];
       if (!f._p2 || (state.iceWhite && f.properties._ice)) return;
-      var uid = unitIdOf(fi), e = map[uid];
+      var uid = uidOfPiece(pi), e = map[uid];
+      if (uid < 2000) {   // a country shown as itself: its whole shape, once
+        if (e) return;
+        e = map[uid] = { uid: uid, path: f._p2, tinted: tintedPiece(pi), color: unitColor(uid), outline: f._p2 };
+        list.push(e); return;
+      }
       if (!e) {
-        e = map[uid] = { uid: uid, path: new Path2D(), tinted: tintedUnit(fi), color: unitColor(uid), outline: null };
-        if (uid >= 2000) { var U = uid >= 3000 ? CONTS[uid - 3000] : SUBS[uid - 2000]; e.outline = new Path2D(); if (U.outline) gp.context(e.outline)(U.outline[lv]); }
-        else e.outline = f._p2;
+        var U = uid >= 3000 ? CONTS[uid - 3000] : SUBS[uid - 2000];
+        e = map[uid] = { uid: uid, path: new Path2D(), tinted: tintedPiece(pi), color: unitColor(uid), outline: new Path2D() };
+        if (U.outline) gp.context(e.outline)(U.outline[lv]);
         list.push(e);
       }
-      e.path.addPath(f._p2);
+      e.path.addPath(piecePath(pi));
     });
     return { map: map, list: list };
   }
@@ -1517,16 +1593,16 @@
     ic.setTransform(1, 0, 0, 1, 0, 0); ic.clearRect(0, 0, w, h); ic.setTransform(ID_S, 0, 0, ID_S, 0, 0);
     var sp = new Path2D(); d3.geoPath(projection, sp)({ type: 'Sphere' });
     ic.fillStyle = 'rgb(1,0,0)'; ic.fill(sp);
-    countries.features.forEach(function (f, i) {
-      if (!f._p2) return; var id = i + 2;
-      ic.fillStyle = 'rgb(' + (id & 255) + ',' + (id >> 8) + ',0)'; ic.fill(f._p2);
+    PIECES.forEach(function (pc, i) {
+      var p2 = piecePath(i); if (!p2) return; var id = i + 2;
+      ic.fillStyle = 'rgb(' + (id & 255) + ',' + (id >> 8) + ',0)'; ic.fill(p2);
     });
     var d = ic.getImageData(0, 0, w, h).data, n = w * h, ids = new Int32Array(n), dt = new Float32Array(n);
     for (var i = 0; i < n; i++) ids[i] = d[i * 4 + 3] < 250 ? -1 : d[i * 4] + 256 * d[i * 4 + 1];
     if (updateFocus(ids, n)) { focusChanged = true; labelItems.forEach(function (it) { delete it._choice; }); keptIds = null; }
     // from here on, each country carries the number of whatever it is shown as (itself, its region or continent)
-    var nf = countries.features.length;
-    for (var i2 = 0; i2 < n; i2++) { var v0 = ids[i2]; if (v0 >= 2 && v0 - 2 < nf) ids[i2] = unitIdOf(v0 - 2); }
+    var nf = PIECES.length;
+    for (var i2 = 0; i2 < n; i2++) { var v0 = ids[i2]; if (v0 >= 2 && v0 - 2 < nf) ids[i2] = uidOfPiece(v0 - 2); }
     for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
       var j = y * w + x, o = ids[j];
       var edge = o < 0 || x === 0 || y === 0 || x === w - 1 || y === h - 1 ||
@@ -1610,13 +1686,15 @@
         [1, 0.88].forEach(function (k) { var f = CLASS_PX[it.cls] * zs * k; if (f < st.minPx) return; var B = makeBlock(st, nm, f, spc, true); if (B) list.push(B); });
       });
     } else if (it.kind === 'unit') {
-      var fu = (it.lvl === 'cont' ? 15 : 10.5) * zs, su = it.lvl === 'cont' ? 0.18 : 0.08;
+      // every continent name the same size and spacing, small enough for SOUTH AMERICA on one line
+      if (it.lvl === 'cont') { var Bc = makeBlock(st, it.names[0], 12.5 * zs, 0.12, false); if (Bc) list.push(Bc); return list; }
+      var fu = 10.5 * zs, su = 0.08;
       [1, 0.88].forEach(function (k) { var B = makeBlock(st, it.names[0], fu * k, su, false); if (B) list.push(B); });
       if (it.lvl === 'sub') [1, 0.88].forEach(function (k) { var B = makeBlock(st, it.names[0], fu * k, 0.06, true); if (B) list.push(B); });
     } else {
       // the water ladder: oceans, major seas, seas and gulfs, straits; each kind one size, never shrunk
       var ocean = it.kind === 'ocean', narrow = /strait|channel|sound|passage/.test(it.sub || '');
-      var f0 = (ocean ? 15 : it.major ? 11.5 : narrow ? 9 : 10.5) * zs, spc0 = ocean ? 0.32 : 0.06;
+      var f0 = (ocean ? 15 : it.major ? 11.5 : narrow ? 9 : 10.5) * zs, spc0 = ocean ? 0.32 : it.marginal ? 0.14 : 0.06;
       [[1, 1], [1, 0.55]].forEach(function (v) {
         var f = f0 * v[0]; if (f < 7.5) return;
         var B = makeBlock(st, it.names[0], f, spc0 * v[1], false); if (B) list.push(B);
@@ -1633,6 +1711,17 @@
     return [0, 10, 20, 30, 40, 55, 70, 90].filter(function (d) { return d <= max; });
   }
   // place one label: try spots and angles, keep the one with the most even room around it
+  // Seas that are open parts of an ocean (marginal seas). They are drawn lighter and more spaced, appear only once zoomed in
+  // toward a continent, and only near the middle of the view. Seas mostly ringed by land (Mediterranean, Black, Caspian,
+  // Red, Baltic, Caribbean, Gulf of Mexico, Hudson Bay, Persian Gulf) are not on this list and read as places.
+  var MARGINAL = {};
+  ['Arabian Sea', 'Philippine Sea', 'Coral Sea', 'Tasman Sea', 'Labrador Sea', 'Norwegian Sea', 'Barents Sea', 'Bering Sea',
+   'Sargasso Sea', 'Greenland Sea', 'Kara Sea', 'Laptev Sea', 'East Siberian Sea', 'Chukchi Sea', 'Beaufort Sea', 'Sea of Okhotsk',
+   'South China Sea', 'East China Sea', 'Celebes Sea', 'Banda Sea', 'Timor Sea', 'Arafura Sea', 'Andaman Sea', 'Bismarck Sea',
+   'Solomon Sea', 'Weddell Sea', 'Ross Sea', 'Amundsen Sea', 'Bellingshausen Sea', 'Scotia Sea', 'Celtic Sea', 'Bay of Bengal',
+   'Gulf of Alaska', 'Laccadive Sea', 'Great Australian Bight', 'Gulf of Guinea', 'Lincoln Sea', 'Wandel Sea', 'Bay of Biscay',
+   'Molucca Sea', 'Flores Sea', 'Java Sea', 'Sulu Sea', 'Philippine Sea', 'Somov Sea', 'Davis Sea', 'Mawson Sea', 'Cooperation Sea',
+   'Riiser-Larsen Sea', 'Lazarev Sea', 'King Haakon VII Sea', 'Dumont d\'Urville Sea'].forEach(function (n) { MARGINAL[n.toLowerCase()] = 1; });
   // Hand-placed spots for a few headline names, in map terms (degrees), so they hold through spinning and zooming.
   // a: [longitude, latitude] of the name's middle; tilt: degrees from the parallel (+ = rising to the east)
   var OVERRIDES = {
@@ -1642,13 +1731,14 @@
     'u:Asia': { a: [98, 37], tilt: 0 },
     'u:Africa': { a: [20, 6], tilt: 0 },
     'u:North America': { a: [-100, 44], tilt: 0 },
-    'u:South America': { a: [-60, -12], tilt: 0 },
     'u:Oceania': { a: [134, -25], tilt: 0 },
     'm:North Atlantic Ocean': { a: [-42, 31], tilt: 0 },
     'm:South Atlantic Ocean': { a: [-17, -24], tilt: 0 },
     'm:North Pacific Ocean': { a: [-175, 28], tilt: 0 },
     'm:South Pacific Ocean': { a: [-125, -28], tilt: 0 },
-    'm:Indian Ocean': { a: [80, -24], tilt: 0 },
+    'm:Indian Ocean': { a: [76, -12], tilt: 0 },
+    'm:Arabian Sea': { a: [64, 15], tilt: 0 },
+    'u:South America': { a: [-60, -10], tilt: 0 },
     'c:CAN': { a: [-97, 57], tilt: 0 },
     'c:RUS': { a: [97, 62], tilt: 0 },
     'c:USA': { a: [-99, 39.5], tilt: 0 },
@@ -1965,7 +2055,7 @@
         if (it.lvl === 'cont') return DISP.cont !== it.ui;
         return DISP.cont === SUBS[it.ui].cont && DISP.sub !== it.ui;
       }
-      if (it.kind === 'country' && focusOn) return unitIdOf(it.fi) === it.fi + 2;
+      if (it.kind === 'country' && focusOn) return countryShown(it.fi);
       return true;
     });
     if (interacting && keptIds) cands = cands.filter(function (it) { return keptIds[it.id]; });
@@ -2000,7 +2090,7 @@
       var tier = it.tier !== undefined ? it.tier : it.kind === 'country' ? [0, 0, 1, 2, 3][it.cls] : 3;
       var mxL = d3.mean(L.glyphs, function (q) { return q.x; }), myL = d3.mean(L.glyphs, function (q) { return q.y; });
       var rr = Math.max(Math.abs(mxL - W / 2) / (W / 2), Math.abs(myL - H / 2) / (H / 2)) - (prevKept[it.id] ? 0.08 : 0);
-      if ((rr > 0.6 && tier >= 3) || (rr > 0.85 && tier >= 2)) return;
+      if ((rr > 0.6 && tier >= 3) || (rr > 0.85 && tier >= 2) || (it.marginal && rr > 0.5)) return;
       for (var g = 0; g < L.glyphs.length; g++) if (hits(L.glyphs[g])) return;
       var gap = L.f * 0.25, occ = L.glyphs.map(function (q) { return { x: q.x, y: q.y, r: q.r + gap }; });
       for (var gg = 0; gg + 1 < L.glyphs.length; gg++) {
