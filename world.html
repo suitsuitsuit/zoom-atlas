@@ -73,7 +73,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 36</div>
+<div class="tag">World Test 37</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -1811,7 +1811,8 @@
     // Arctic: on the map's middle meridian in open water if there's room; otherwise high up, between the map's top and Greenland's tip
     // Southern: centered on the map's middle meridian when that is open water with room; when the middle is the narrow
     // Drake Passage (or other land is close), it slides along the same latitude to the nearest open stretch
-    'm:Southern Ocean': { tries: [0, 25, -25, 50, -50, 80, -80].map(function (d) { return { mapCenter: true, lonOffset: d, lat: -61, strict: true }; }) },
+    // the name never covers 90°W–44°W: one grid meridian west of Chile's coast, to east of the ridges beyond the Drake Passage
+    'm:Southern Ocean': { tries: [{ mapCenter: true, lat: -61, avoid: [-90, -44] }] },
     'm:Arctic Ocean': { tries: [{ mapCenter: true, lat: 79, strict: true }, { mapCenter: true, lat: 86.8 }] },
     'u:Europe': { line: [[9.19, 45.46], [50.88, 57.52]] },   // the Monaco–Kazan line shifted up-right: Milan to a point north of Kazan
     'u:Asia': { a: [95, 44], tilt: 0 },   // centered between the Caspian's east shore (~52E) and the Pacific coast at Svetlaya (~138E)
@@ -1822,7 +1823,7 @@
     'm:South Atlantic Ocean': { a: [-17, -24], tilt: 0 },
     'm:North Pacific Ocean': { a: [-175, 28], tilt: 0 },
     'm:South Pacific Ocean': { a: [-125, -28], tilt: 0 },
-    'm:Indian Ocean': { a: [76, -12], tilt: 0 },
+    'm:Indian Ocean': { a: [78, -20.2], tilt: 0 },   // above the Tropic of Capricorn, level with Mauritius
     'm:Arabian Sea': { a: [64, 15], tilt: 0 },
     'u:South America': { a: [-57, -8], tilt: 0 },   // Recife's latitude, centered between the Peruvian coast and Recife
     'c:CAN': { a: [-97, 57], tilt: 0 },
@@ -1844,6 +1845,27 @@
   function parallelAngle(a) {
     var p1 = projection([a[0] - 0.5, a[1]]), p2 = projection([a[0] + 0.5, a[1]]);
     return (p1 && p2) ? Math.atan2(p2[1] - p1[1], p2[0] - p1[0]) : 0;
+  }
+  // the stretch of open water along a latitude that is visible on screen; returns the middle of the stretch that holds the
+  // preferred longitude (or the widest one). Tiny islands (a degree or two) don't break a stretch.
+  function waterRunCenter(lat, prefLon) {
+    var runs = [], cur = null, gap = 0;
+    for (var d = -179; d <= 179; d += 1) {
+      var lon = ((state.lon + d + 540) % 360) - 180, p = projection([lon, lat]);
+      var on = p && isFinite(p[0]) && p[0] >= 0 && p[0] <= W && p[1] >= 0 && p[1] <= H;
+      var wet = on && M.ids[midx(p[0], p[1])] === 1;
+      if (wet) { if (!cur) cur = { d0: d, pts: [] }; cur.d1 = d; cur.pts.push({ d: d, x: p[0], y: p[1] }); gap = 0; }
+      else if (cur && on && gap < 2) gap++;
+      else if (cur) { runs.push(cur); cur = null; gap = 0; }
+    }
+    if (cur) runs.push(cur);
+    if (!runs.length) return null;
+    var pd = ((prefLon - state.lon + 540) % 360) - 180;
+    var len = function (r) { var a = r.pts[0], b = r.pts[r.pts.length - 1]; return Math.hypot(b.x - a.x, b.y - a.y); };
+    var best = runs.filter(function (r) { return pd >= r.d0 && pd <= r.d1; })[0] || runs.sort(function (a, b) { return len(b) - len(a); })[0];
+    var a0 = best.pts[0], a1 = best.pts[best.pts.length - 1], mx = (a0.x + a1.x) / 2, mid = a0;
+    best.pts.forEach(function (q) { if (Math.abs(q.x - mx) < Math.abs(mid.x - mx)) mid = q; });
+    return [((state.lon + mid.d + 540) % 360) - 180, lat];
   }
   function rel(x) { x = ((x % Math.PI) + Math.PI) % Math.PI; return Math.min(x, Math.PI - x); }
   function engineLayout(it, st, zs, viewCenter, free) {
@@ -1921,6 +1943,18 @@
       if (!ta || !visible(ta)) continue;
       for (var ob = 0; ob < blocks.length; ob++) {
         var oa = ta;
+        if (T.avoid) {
+          // slide along the latitude, as little as possible, until no letter falls inside the avoided span of longitudes
+          var pA = projection(ta), pB = projection([ta[0] + 1, ta[1]]);
+          var pxL = pA && pB ? Math.hypot(pB[0] - pA[0], pB[1] - pA[1]) : 4, hd = (blocks[ob].width / 2 + 6) / Math.max(0.2, pxL);
+          var rel0 = function (L) { return ((L - state.lon + 540) % 360) - 180; };   // longitude relative to the map's middle
+          var cR = rel0(ta[0]), aR = rel0(T.avoid[0]), bR = rel0(T.avoid[1]);
+          if (aR < bR && cR + hd > aR && cR - hd < bR) {
+            var west = aR - hd, east = bR + hd;
+            cR = Math.abs(west) <= Math.abs(east) ? west : east;
+            oa = [((state.lon + cR + 540) % 360) - 180, ta[1]];
+          }
+        }
         if (T.end) {   // the spot is where the name ends: move its middle west by half the name's length
           var p0 = projection(ta), p1 = projection([ta[0] - 1, ta[1]]);
           var pxLon = p0 && p1 ? Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) : 4;
@@ -1928,6 +1962,18 @@
         }
         var och = { bi: ob, a: oa, th: (T.tilt || 0) * DEG }, oE = evaluate(blocks[ob], pathFor(och, blocks[ob]), !!T.strict);
         if (oE && (!free || free(oE.gl))) { it._choice = och; return { it: it, st: st, f: blocks[ob].f, glyphs: oE.gl }; }
+      }
+    }
+    // 1b. an ocean whose usual spot does not fit (off the side of the map, or past the edge of the screen): keep its latitude
+    // and center the name in the open water there, between the map's edge or the screen's edge and the land
+    if (it.kind === 'ocean' && ov && ov.a) {
+      var lats = [0, 5, -5, 10, -10].map(function (d) { return ov.a[1] + d; });
+      for (var li2 = 0; li2 < lats.length; li2++) {
+        var ra = waterRunCenter(lats[li2], ov.a[0]); if (!ra) continue;
+        for (var rb = 0; rb < blocks.length; rb++) {
+          var rch = { bi: rb, a: ra, th: 0 }, rE = evaluate(blocks[rb], pathFor(rch, blocks[rb]), true);
+          if (rE && (!free || free(rE.gl))) { it._choice = rch; return { it: it, st: st, f: blocks[rb].f, glyphs: rE.gl }; }
+        }
       }
     }
     // 2. the rules: spots inside the shape with the most room
