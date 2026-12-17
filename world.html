@@ -73,7 +73,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 44</div>
+<div class="tag">World Test 45</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -286,6 +286,9 @@
     var cy = top + wantH / 2;
     // screen = k * (position at zoom 1) + offset; put the map's middle at the window's middle
     transform.k = k; transform.x = W / 2 - a.cx * k; transform.y = cy - a.cy * k;
+    // frame the middle of the screen on 6°N rather than the equator, as atlases do
+    applyView(); var pN = projection([state.lon, 6]);
+    if (pN && isFinite(pN[1])) transform.y += cy - pN[1];
     clampY();
   }
   function rebuildKeepingView(v) {
@@ -821,7 +824,7 @@
       c.beginPath(); path(parallel(0));
       c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 0.7; c.stroke();
       c.beginPath(); SPECIAL.forEach(function (lat) { path(parallel(lat)); });
-      c.setLineDash([4, 3]); c.strokeStyle = 'rgba(255,255,255,0.5)'; c.lineWidth = 0.6; c.stroke(); c.setLineDash([]);
+      c.setLineDash([3, 4]); c.strokeStyle = 'rgba(255,255,255,0.32)'; c.lineWidth = 0.6; c.stroke(); c.setLineDash([]);
     }
 
     if (groups && state.opacity > 0 && !advanced && warp && polyOK) {
@@ -848,7 +851,7 @@
       if (state.focus && UE) {
         // focus layers: what fills the view is tinted one level down; everything else shows only a color band inside its outline
         UE.list.forEach(function (u) {
-          if (u.plain) return;   // unshaded: outline only
+          if (u.plain) { c.globalAlpha = state.opacity * 0.6; c.fillStyle = '#CDBF9F'; c.fill(u.path); return; }   // not part of a continent: plain sand
           c.fillStyle = u.color; c.strokeStyle = u.color;
           if (u.tinted) {
             c.globalAlpha = state.opacity * (state.style === 'full' ? 1 : 0.62); c.fill(u.path);
@@ -901,7 +904,7 @@
       // continental divides: a fine dashed line that stays at every zoom level
       c.save(); c.setLineDash([3, 3]); c.lineCap = 'round';
       c.beginPath(); path({ type: 'MultiLineString', coordinates: DIVIDES });
-      c.strokeStyle = 'rgba(55,44,35,0.5)'; c.lineWidth = 0.8; c.stroke();
+      c.strokeStyle = DISP.cont < 0 ? 'rgba(55,44,35,0.12)' : 'rgba(55,44,35,0.3)'; c.lineWidth = 0.5; c.stroke();
       c.restore();
     }
     c.beginPath(); path({ type: 'Sphere' });
@@ -1000,7 +1003,7 @@
   var LABEL_STYLE = {
     country: { font: '600 {s}px Inter, "Helvetica Neue", Arial, sans-serif', color: '#2b2622', halo: 'rgba(255,252,245,0.62)', caps: true, minPx: 8, maxSpacing: 1.1 },
     countryBig: { maxSpacing: 3.2 },
-    ocean:   { font: 'italic 500 {s}px "Source Serif 4", Georgia, serif', color: '#2c5d87', halo: null, caps: true, minPx: 10, maxPx: 22, maxSpacing: 3 },
+    ocean:   { font: 'italic 400 {s}px "Source Serif 4", Georgia, serif', color: '#2c5d87', halo: null, caps: true, minPx: 10, maxPx: 22, maxSpacing: 3 },
     sea:     { font: 'italic 400 {s}px "Source Serif 4", Georgia, serif', color: '#2c5d87', halo: null, caps: false, minPx: 9, maxPx: 14, maxSpacing: 0.5 },
     range:   { font: 'italic 500 {s}px "Source Serif 4", Georgia, serif', color: '#6b4a2e', halo: 'rgba(255,250,240,0.6)', caps: true, minPx: 8, maxPx: 15, maxSpacing: 1.6 },
     desert:  { font: 'italic 400 {s}px "Source Serif 4", Georgia, serif', color: '#7a5a34', halo: 'rgba(255,250,240,0.6)', caps: true, minPx: 8, maxPx: 14, maxSpacing: 1.2 }
@@ -1248,6 +1251,12 @@
     var s = LABEL_STYLE[it.kind === 'country' || it.kind === 'unit' ? 'country' : it.kind];
     if (it.kind === 'unit') {
       var lu = LETTERING[state.letter] || LETTERING.condensed, uid = it.lvl === 'cont' ? 3000 + it.ui : 2000 + it.ui;
+      if (it.lvl === 'cont') {
+        // continents and oceans are the top level, so continent names are full capitals (small caps read a level lower),
+        // with a soft glow that lifts them off the relief
+        var ant = CONTS[it.ui] && CONTS[it.ui].name === 'Antarctica' && state.iceWhite;
+        return { font: lu.font, color: ant ? '#3e4e5c' : darkOf(unitColor(uid)), halo: 'rgba(255,252,245,0.5)', glow: 'rgba(255,250,238,0.95)', caps: true, faux: 0, minPx: 7, scale: lu.scale };
+      }
       return { font: lu.font, color: darkOf(unitColor(uid)), halo: lu.halo, caps: !(lu.sc && state.smallCaps), faux: lu.faux && state.smallCaps ? lu.faux : 0, minPx: 7, scale: lu.scale };
     }
     if (it.kind === 'country') {
@@ -1572,7 +1581,7 @@
     var o = lch2rgb(Math.max(0.35, Math.min(0.95, lab[0] + SHADE_L[k % 7])), C * (k % 7 === 5 ? 0.85 : 1), h, [0, 0, 0]);
     return (shadeCache[key] = '#' + ((1 << 24) + (o[0] << 16) + (o[1] << 8) + o[2]).toString(16).slice(1));
   }
-  var CONT_SLOT = { 'Africa': 3, 'Asia': 0, 'Europe': 4, 'North America': 1, 'South America': 5, 'Australia': 6, 'Pacific': 2, 'Antarctica': 2 };
+  var CONT_SLOT = { 'Africa': 3, 'Asia': 0, 'Europe': 2, 'North America': 1, 'South America': 4, 'Australia': 6, 'Pacific': 5, 'Antarctica': 5 };
   function contColor(ci) { var pal = PALETTES[state.palette], sl = CONT_SLOT[CONTS[ci].name]; return pal[(sl === undefined ? ci : sl) % 7]; }
   function subColor(si) { var u = SUBS[si]; return shadeOf(contColor(u.cont), u.k); }
   function unitColor(uid) {
@@ -1679,7 +1688,7 @@
     // shown as a country it carries its own number, so its own name can still go there
     if (state.iceWhite) PIECES.forEach(function (pc, pi) {
       var f = countries.features[pc.fi]; if (!f.properties._ice) return;
-      var uid = uidOfPiece(pi), id = uid < 2000 ? uid : 4095;
+      var uid = uidOfPiece(pi), id = uid < 2000 ? uid : (uid >= 3000 && CONTS[uid - 3000] && CONTS[uid - 3000].name === 'Antarctica') ? uid : 4095;
       ic.fillStyle = 'rgb(' + (id & 255) + ',' + (id >> 8) + ',0)'; ic.fill(piecePath(pi));
     });
     d = ic.getImageData(0, 0, w, h).data;
@@ -1724,7 +1733,7 @@
     return out;
   }
   // one way of setting a name: size, letter spacing, one or two lines
-  function makeBlock(st, raw, f, spacingEm, two) {
+  function makeBlock(st, raw, f, spacingEm, two, keepSp) {
     var name = (st.caps || st.faux) ? raw.toUpperCase() : raw;
     var lines = two ? splitTwo(name) : [name], rawL = two ? splitTwo(raw) : [raw];
     if (!lines) return null;
@@ -1736,7 +1745,7 @@
         scl = fauxScales(rawL[li], ratio);
         adv = adv.map(function (q, i) { return q * scl[i]; });
       }
-      var sp = two ? Math.min(spacingEm, 0.12) : spacingEm;
+      var sp = two && !keepSp ? Math.min(spacingEm, 0.12) : spacingEm;
       var total = f * (d3.sum(adv) + sp * (t.length - 1));
       out.push({ text: t, adv: adv, scl: scl, sp: sp, total: total }); width = Math.max(width, total);
     }
@@ -1767,15 +1776,16 @@
         [1, 0.88].forEach(function (k) { var f = CLASS_PX[it.cls] * zs * k; if (f < st.minPx) return; var B = makeBlock(st, nm, f, spc, true); if (B) list.push(B); });
       });
     } else if (it.kind === 'unit') {
-      // every continent name the same size and spacing, small enough for SOUTH AMERICA on one line
-      if (it.lvl === 'cont') { var Bc = makeBlock(st, it.names[0], 14 * zs, 0.12, false); if (Bc) list.push(Bc); var Bc2 = makeBlock(st, it.names[0], 14 * zs, 0.12, true); if (Bc2) list.push(Bc2); return list; }
+      // every continent name the same size and spacing: about 1.2 times the ocean names, widely spaced so it reads as an area;
+      // a two-word name stacks onto two lines (same spacing) only when one line doesn't fit
+      if (it.lvl === 'cont') { var Bc = makeBlock(st, it.names[0], 15.5 * zs, 0.3, false); if (Bc) list.push(Bc); var Bc2 = makeBlock(st, it.names[0], 15.5 * zs, 0.3, true, true); if (Bc2) list.push(Bc2); return list; }
       var fu = 10.5 * zs, su = 0.08;
       [1, 0.88].forEach(function (k) { var B = makeBlock(st, it.names[0], fu * k, su, false); if (B) list.push(B); });
       if (it.lvl === 'sub') [1, 0.88].forEach(function (k) { var B = makeBlock(st, it.names[0], fu * k, 0.06, true); if (B) list.push(B); });
     } else {
       // the water ladder: oceans, major seas, seas and gulfs, straits; each kind one size, never shrunk
       var ocean = it.kind === 'ocean', narrow = /strait|channel|sound|passage/.test(it.sub || '');
-      var f0 = (ocean ? 14 : it.major ? 11.5 : narrow ? 9 : 10.5) * zs, spc0 = ocean ? 0.3 : it.marginal ? 0.14 : 0.06;
+      var f0 = (ocean ? 14 : it.major ? 11.5 : narrow ? 9 : 10.5) * zs, spc0 = ocean ? 0.45 : it.marginal ? 0.14 : 0.06;
       [[1, 1], [1, 0.55]].forEach(function (v) {
         var f = f0 * v[0]; if (f < 7.5) return;
         var B = makeBlock(st, it.names[0], f, spc0 * v[1], false); if (B) list.push(B);
@@ -1818,6 +1828,7 @@
     'u:Europe': { line: [[9.19, 45.46], [50.88, 57.52]] },   // the Monaco–Kazan line shifted up-right: Milan to a point north of Kazan
     'u:Asia': { a: [95, 44], tilt: 0 },   // centered between the Caspian's east shore (~52E) and the Pacific coast at Svetlaya (~138E)
     'u:Africa': { a: [21, 10], tilt: 0 },   // level with the Horn
+    'u:Antarctica': { tries: [{ screenCenter: true, lat: -80 }, { screenCenter: true, lat: -76 }, { screenCenter: true, lat: -73 }] },
     'u:North America': { a: [-97.8, 46], tilt: 0 },   // just over the Great Plains; the A reaches the border at Sault Ste. Marie
     'u:Australia': { a: [134, -25], tilt: 0 },
     'm:North Atlantic Ocean': { a: [-42, 31], tilt: 0 },
@@ -2333,7 +2344,12 @@
         L.glyphs.forEach(function (gl) {
           c.setTransform(DPR, 0, 0, DPR, 0, 0); c.translate(gl.x, gl.y); c.rotate(gl.a);
           if (gl.s) c.font = L.st.font.replace('{s}', (L.f * gl.s).toFixed(1));
-          if (halo) { if (L.st.halo) { c.strokeStyle = L.st.halo; c.lineWidth = Math.max(1.6, Math.min(3.2, L.f * 0.12)); c.strokeText(gl.ch, 0, 0); } }
+          if (halo) {
+            if (L.st.glow) {   // soft glow: a blurred light shadow plus a thin halo, instead of a hard outline
+              c.shadowColor = L.st.glow; c.shadowBlur = L.f * 0.55; c.strokeStyle = L.st.halo; c.lineWidth = Math.max(1, L.f * 0.07);
+              c.strokeText(gl.ch, 0, 0); c.shadowBlur = 0; c.shadowColor = 'transparent';
+            } else if (L.st.halo) { c.strokeStyle = L.st.halo; c.lineWidth = Math.max(1.6, Math.min(3.2, L.f * 0.12)); c.strokeText(gl.ch, 0, 0); }
+          }
           else {
             c.fillStyle = L.st.color; c.fillText(gl.ch, 0, 0);
             // shrunken letters lose a little stroke weight; a hairline outline in the same color restores it
