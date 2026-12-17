@@ -73,7 +73,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 35</div>
+<div class="tag">World Test 36</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -1809,6 +1809,9 @@
     'm:Atlantic Ocean': { a: [-42, 24], tilt: 0 },
     'm:Pacific Ocean': { a: [-160, 11], tilt: 0 },   // just below Hawaii, in the middle of the open Pacific
     // Arctic: on the map's middle meridian in open water if there's room; otherwise high up, between the map's top and Greenland's tip
+    // Southern: centered on the map's middle meridian when that is open water with room; when the middle is the narrow
+    // Drake Passage (or other land is close), it slides along the same latitude to the nearest open stretch
+    'm:Southern Ocean': { tries: [0, 25, -25, 50, -50, 80, -80].map(function (d) { return { mapCenter: true, lonOffset: d, lat: -61, strict: true }; }) },
     'm:Arctic Ocean': { tries: [{ mapCenter: true, lat: 79, strict: true }, { mapCenter: true, lat: 86.8 }] },
     'u:Europe': { line: [[9.19, 45.46], [50.88, 57.52]] },   // the Monaco–Kazan line shifted up-right: Milan to a point north of Kazan
     'u:Asia': { a: [95, 44], tilt: 0 },   // centered between the Caspian's east shore (~52E) and the Pacific coast at Svetlaya (~138E)
@@ -1914,7 +1917,7 @@
     // strict: true asks the usual margin from land (for a try that should give way when land is close)
     var tries = ov ? (ov.tries || (ov.a ? [ov] : [])) : [];
     for (var tI = 0; tI < tries.length; tI++) {
-      var T = tries[tI], ta = T.mapCenter ? [state.lon, T.lat] : T.a;
+      var T = tries[tI], ta = T.mapCenter ? [((state.lon + (T.lonOffset || 0) + 540) % 360) - 180, T.lat] : T.a;
       if (!ta || !visible(ta)) continue;
       for (var ob = 0; ob < blocks.length; ob++) {
         var oa = ta;
