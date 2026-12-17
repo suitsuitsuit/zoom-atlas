@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600&family=Source+Serif+4:ital,wght@0,500;0,600;1,400;1,500&display=swap" rel="stylesheet" />
 <!-- lettering candidates (free, Open Font License) -->
-<link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans+SC:wght@500;700&family=Alegreya:ital,wght@1,400;1,500&family=Marcellus&family=Marcellus+SC&family=Rosario:wght@500;600&family=Belleza&family=Tenor+Sans&family=Signika:wght@500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans+SC:wght@500;700&family=Alegreya:ital,wght@0,500;1,400;1,500&family=Alegreya+Sans:ital,wght@1,400;1,500&family=Marcellus&family=Marcellus+SC&family=Rosario:wght@500;600&family=Belleza&family=Tenor+Sans&family=Signika:wght@500;600&display=swap" rel="stylesheet" />
 <link href="https://fonts.googleapis.com/css2?family=Geologica:wght,SHRP@500,60&display=swap" rel="stylesheet" />
 <title>Zoom Atlas - World View Test</title>
 <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
@@ -73,7 +73,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 45</div>
+<div class="tag">World Test 46</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -134,6 +134,7 @@
     <div class="label">Lettering</div>
     <select id="font-pick" class="chip" style="padding-right:6px">
       <option value="alegreya">Alegreya Sans SC</option>
+      <option value="alegreyaSerif">Alegreya (serif)</option>
       <option value="marcellusSC">Marcellus SC</option>
       <option value="marcellusFaux">Marcellus, tall small caps</option>
       <option value="marcellus">Marcellus</option>
@@ -151,6 +152,7 @@
     <button class="chip" id="sc-btn" title="Small caps: first letter full size, the rest small capitals (Alegreya Sans SC and Marcellus SC)">Small caps</button>
     <button class="chip" data-italic="source">Source Serif italic</button>
     <button class="chip" data-italic="alegreya">Alegreya italic</button>
+    <button class="chip" data-italic="alegreyaSans">Alegreya Sans italic</button>
   </div>
   <div class="note" id="note"></div>
 </div>
@@ -985,6 +987,7 @@
   // sc: the font has small capitals, so "Canada" shows a full-size C and smaller capitals after it
   var LETTERING = {
     alegreya:    { font: '500 {s}px "Alegreya Sans SC", "Alegreya Sans", sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.08, sc: true },
+    alegreyaSerif: { font: '500 {s}px Alegreya, Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.04 },
     marcellusSC: { font: '400 {s}px "Marcellus SC", Marcellus, serif', tone: true, halo: 'rgba(255,252,245,0.7)', scale: 1.02, sc: true },
     // "tall small caps": capitals throughout, with all but each word's first letter drawn at 87% (real small caps are about 75%)
     marcellusFaux: { font: '400 {s}px Marcellus, serif', tone: true, halo: 'rgba(255,252,245,0.7)', scale: 1, faux: 0.87 },
@@ -1265,7 +1268,8 @@
       var col = lt.tone && state.opacity > 0.15 ? (it.ice && state.iceWhite ? '#34424e' : darkOf(countries ? unitColor(it.fi + 2) : (PALETTES[state.palette][it.m] || '#888888'))) : (lt.color || '#2b2622');
       return { font: lt.font, color: col, halo: lt.halo, caps: !(lt.sc && state.smallCaps), faux: lt.faux && state.smallCaps ? lt.faux : 0, minPx: 7, scale: lt.scale };
     }
-    var ital = state.italic === 'alegreya' ? s.font.replace('"Source Serif 4"', 'Alegreya') : s.font;
+    var ital = state.italic === 'alegreya' ? s.font.replace('"Source Serif 4"', 'Alegreya')
+      : state.italic === 'alegreyaSans' ? s.font.replace('"Source Serif 4", Georgia, serif', '"Alegreya Sans", sans-serif') : s.font;
     if (it.kind === 'ocean' || it.kind === 'sea') {
       // pale letters on dark water, deep blue letters on light water
       var dark = state.src === 'relief' || state.src === 'bluemarble';
@@ -1533,7 +1537,7 @@
         (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).forEach(function (pp) { polys.push(pp); });
       });
       if (anchors.length > 160) { var st = anchors.length / 160; anchors = d3.range(160).map(function (i) { return anchors[Math.floor(i * st)]; }); }
-      if (/antarctica/i.test(u.name)) return;
+      if (/antarctica/i.test(u.name) && lvl !== 'cont') return;
       labelItems.push({ id: 'u:' + u.name, kind: 'unit', lvl: lvl, ui: ui, names: [u.name], anchors: anchors,
         cent: d3.geoCentroid({ type: 'MultiPolygon', coordinates: polys }), el: 1, minZ: -1, tier: lvl === 'cont' ? 0 : 1, prio: lvl === 'cont' ? -20 : -5 });
     };
@@ -1778,7 +1782,8 @@
     } else if (it.kind === 'unit') {
       // every continent name the same size and spacing: about 1.2 times the ocean names, widely spaced so it reads as an area;
       // a two-word name stacks onto two lines (same spacing) only when one line doesn't fit
-      if (it.lvl === 'cont') { var Bc = makeBlock(st, it.names[0], 15.5 * zs, 0.3, false); if (Bc) list.push(Bc); var Bc2 = makeBlock(st, it.names[0], 15.5 * zs, 0.3, true, true); if (Bc2) list.push(Bc2); return list; }
+      if (it.lvl === 'cont') { var Bc = makeBlock(st, it.names[0], 15.5 * zs, 0.3, false); if (Bc) list.push(Bc); var Bc2 = makeBlock(st, it.names[0], 15.5 * zs, 0.3, true, true); if (Bc2) list.push(Bc2);
+        [false, true].forEach(function (two) { var Bs = makeBlock(st, it.names[0], 13 * zs, 0.24, two, true); if (Bs) list.push(Bs); }); return list; }
       var fu = 10.5 * zs, su = 0.08;
       [1, 0.88].forEach(function (k) { var B = makeBlock(st, it.names[0], fu * k, su, false); if (B) list.push(B); });
       if (it.lvl === 'sub') [1, 0.88].forEach(function (k) { var B = makeBlock(st, it.names[0], fu * k, 0.06, true); if (B) list.push(B); });
@@ -1797,7 +1802,7 @@
   // tilt steps in degrees, tried in order: level first, and only as much tilt as the shape needs
   function tiltSteps(it) {
     if (it.kind === 'ocean') return [0];
-    if (it.kind === 'unit') return it.lvl === 'cont' ? [0, 10, 20, 30] : [0, 10, 20];
+    if (it.kind === 'unit') return it.lvl === 'cont' ? [0, 10] : [0, 10, 20];
     var max = it.kind === 'country' ? (it.hull ? 10 : it.el > 3.4 ? 90 : it.el > 2.6 ? 45 : it.el > 1.8 ? 35 : 20) : (/strait|channel|sound|passage/.test(it.sub || '') ? 90 : 40);
     return [0, 10, 20, 30, 40, 55, 70, 90].filter(function (d) { return d <= max; });
   }
@@ -1960,6 +1965,10 @@
         if (Math.abs(((sa - P.ang) + 3 * Math.PI) % (2 * Math.PI) - Math.PI) > 0.6) return null;   // no sharp bends or flips
       }
       var gl = blockGlyphs(B, P), minC = Infinity;
+      for (var ge = 0; ge < gl.length; ge++) {
+        var mE = gl[ge].r * 0.75;
+        if (gl[ge].x < mE || gl[ge].y < mE || gl[ge].x > W - mE || gl[ge].y > H - mE) { whyR = 'runs off the screen edge'; return null; }
+      }
       for (var g = 0; g < gl.length; g++) {
         var gi = midx(gl[g].x, gl[g].y);
         if (!allowed(gi, gl[g].x, gl[g].y)) { whyR = 'letter off its water/land at ' + Math.round(gl[g].x) + ',' + Math.round(gl[g].y) + ' (id ' + (gi < 0 ? 'off-screen' : M.ids[gi]) + ')'; return null; }
@@ -2044,6 +2053,19 @@
             oa = [oa[0] - (blocks[ob].width / 2) / Math.max(0.2, pxLon), oa[1]];
           }
           var got2 = take({ bi: ob, a: oa, th: (T.tilt || 0) * DEG }, blocks[ob], !!T.strict); if (got2) return got2;
+        }
+      }
+    }
+    if (it.kind === 'unit' && it.lvl === 'cont') {
+      var sx = 0, sy = 0, cnt = 0;
+      for (var yy = 0; yy < M.h; yy += 2) for (var xx = 0; xx < M.w; xx += 2) if (M.ids[yy * M.w + xx] === own) { sx += xx; sy += yy; cnt++; }
+      if (cnt) {
+        var cxp = sx / cnt / ID_S, cyp = sy / cnt / ID_S;
+        var offs = [[0, 0], [0, -1], [0, 1], [-1, 0], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, -2], [0, 2], [-2, 0], [2, 0], [-2, -2], [2, -2], [-2, 2], [2, 2]];
+        for (var bo = 0; bo < blocks.length; bo++) for (var oi = 0; oi < offs.length; oi++) {
+          var llc = projection.invert([cxp + offs[oi][0] * blocks[bo].f * 3, cyp + offs[oi][1] * blocks[bo].f * 1.5]);
+          if (!llc || !isFinite(llc[0]) || !visible(llc)) continue;
+          var gotc = take({ bi: bo, a: llc, th: 0 }, blocks[bo], true); if (gotc) return gotc;
         }
       }
     }
@@ -2305,7 +2327,15 @@
     }
     M = (!interacting && !warpNow) ? M_idle : null;
     var zsAll = Math.max(0.8, Math.min(2.2, Math.sqrt(projection.scale() * Math.PI / 180 / 4.4)));
-    function freeGl(gl) { for (var g = 0; g < gl.length; g++) if (hits(gl[g])) return false; return true; }
+    var UIR = [];
+    ['status', 'toggle-panel', 'panel'].map(function (id) { return document.getElementById(id); }).concat([document.querySelector('.tag')]).forEach(function (el) {
+      if (!el) return; var r = el.getBoundingClientRect(); if (r.width > 0 && r.height > 0) UIR.push(r);
+    });
+    function underUI(q) {
+      for (var u = 0; u < UIR.length; u++) { var r = UIR[u]; if (q.x + q.r * 0.7 > r.left && q.x - q.r * 0.7 < r.right && q.y + q.r * 0.7 > r.top && q.y - q.r * 0.7 < r.bottom) return true; }
+      return false;
+    }
+    function freeGl(gl) { for (var g = 0; g < gl.length; g++) if (hits(gl[g]) || underUI(gl[g])) return false; return true; }
     // a cap on how many names show for the screen size, filled in order of importance
     var budget = Math.round(W * H / 16000), shown = 0, prevKept = keptIds || {};
     cands.forEach(function (it) {
@@ -2325,7 +2355,7 @@
       var mxL = d3.mean(L.glyphs, function (q) { return q.x; }), myL = d3.mean(L.glyphs, function (q) { return q.y; });
       var rr = Math.max(Math.abs(mxL - W / 2) / (W / 2), Math.abs(myL - H / 2) / (H / 2)) - (prevKept[it.id] ? 0.08 : 0);
       if ((rr > 0.6 && tier >= 3) || (rr > 0.85 && tier >= 2) || (it.marginal && rr > 0.5)) return;
-      for (var g = 0; g < L.glyphs.length; g++) if (hits(L.glyphs[g])) return;
+      for (var g = 0; g < L.glyphs.length; g++) if (hits(L.glyphs[g]) || underUI(L.glyphs[g])) return;
       var gap = L.f * 0.25, occ = L.glyphs.map(function (q) { return { x: q.x, y: q.y, r: q.r + gap }; });
       for (var gg = 0; gg + 1 < L.glyphs.length; gg++) {
         var A = L.glyphs[gg], B = L.glyphs[gg + 1], dd = Math.hypot(B.x - A.x, B.y - A.y), steps = Math.floor(dd / (A.r * 1.2));
@@ -2556,7 +2586,7 @@
   }
   function useFonts() {
     var fonts = [(LETTERING[state.letter] || LETTERING.alegreya).font.replace('{s}', '16'),
-      state.italic === 'alegreya' ? 'italic 500 16px Alegreya' : 'italic 500 16px "Source Serif 4"'];
+      state.italic === 'alegreya' ? 'italic 400 16px Alegreya' : state.italic === 'alegreyaSans' ? 'italic 400 16px "Alegreya Sans"' : 'italic 400 16px "Source Serif 4"'];
     if (document.fonts && document.fonts.load) Promise.all(fonts.map(function (f) { return document.fonts.load(f, 'ABCabc'); })).then(relabel, relabel);
     relabel();
   }
