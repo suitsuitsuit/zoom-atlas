@@ -73,7 +73,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 32</div>
+<div class="tag">World Test 34</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -1808,7 +1808,7 @@
   var OVERRIDES = {
     'm:Atlantic Ocean': { a: [-42, 24], tilt: 0 },
     'm:Pacific Ocean': { a: [-174, 33], tilt: 0 },   // north of Hawaii, midway between Japan and California
-    'u:Europe': { line: [[7.42, 43.73], [49.11, 55.79]] },   // sits on the line from Monaco to Kazan, centered on its middle
+    'u:Europe': { line: [[9.19, 45.46], [50.88, 57.52]] },   // the Monaco–Kazan line shifted up-right: Milan to a point north of Kazan
     'u:Asia': { a: [95, 44], tilt: 0 },   // centered between the Caspian's east shore (~52E) and the Pacific coast at Svetlaya (~138E)
     'u:Africa': { a: [21, 10], tilt: 0 },   // level with the Horn
     'u:North America': { a: [-100, 44], tilt: 0 },
@@ -1849,6 +1849,9 @@
       if (ch.line) {
         var q1 = projection(ch.line[0]), q2 = projection(ch.line[1]);
         if (!q1 || !q2 || !isFinite(q1[0]) || !isFinite(q2[0])) return null;
+        // the two places fell on opposite edges of the map (the map's seam runs between them): don't stretch across the world
+        var gd = d3.geoDistance(ch.line[0], ch.line[1]) * projection.scale();
+        if (Math.hypot(q2[0] - q1[0], q2[1] - q1[1]) > gd * 2.5 + 40) return null;
         var ang = Math.atan2(q2[1] - q1[1], q2[0] - q1[0]);
         if (ang > Math.PI / 3) ang -= Math.PI; else if (ang < -Math.PI / 2 - 0.01) ang += Math.PI;   // always readable
         return screenPath([(q1[0] + q2[0]) / 2, (q1[1] + q2[1]) / 2], ang, B.width / 2 + 2);
