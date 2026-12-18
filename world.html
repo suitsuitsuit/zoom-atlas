@@ -13,6 +13,20 @@
 <link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans+SC:wght@500;700&family=Alegreya:ital,wght@0,500;1,400;1,500&family=Alegreya+Sans:ital,wght@1,400;1,500&family=Marcellus&family=Marcellus+SC&family=Rosario:wght@500;600&family=Belleza&family=Tenor+Sans&family=Signika:wght@500;600&display=swap" rel="stylesheet" />
 <link href="https://fonts.googleapis.com/css2?family=Geologica:wght,SHRP@500,60&display=swap" rel="stylesheet" />
 <!-- quiet serifs, and italics for the water names (one request each) -->
+<!-- round 2: ordinary serifs, scaled down -->
+<link href="https://fonts.googleapis.com/css2?family=Ovo&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Cambo&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Average&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Fjord+One&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Esteban&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Gentium+Book+Plus:ital,wght@0,400;1,400&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Ledger&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Andada+Pro:ital,wght@0,500;1,400&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Literata:ital,wght@0,500;1,400&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Aleo:ital,wght@0,500;1,400&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Bree+Serif&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Copse&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Kreon:wght@500&display=swap" rel="stylesheet" />
 <link href="https://fonts.googleapis.com/css2?family=Hedvig+Letters+Serif&display=swap" rel="stylesheet" />
 <link href="https://fonts.googleapis.com/css2?family=Josefin+Slab:ital,wght@0,600;1,400&display=swap" rel="stylesheet" />
 <link href="https://fonts.googleapis.com/css2?family=Roboto+Serif:ital,wght@0,500;1,400&display=swap" rel="stylesheet" />
@@ -88,7 +102,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 60</div>
+<div class="tag">World Test 61</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -148,6 +162,20 @@
   <div class="row">
     <div class="label">Lettering</div>
     <select id="font-pick" class="chip" style="padding-right:6px">
+      <option value="ovo" style="font-family:Ovo">Ovo*</option>
+      <option value="cambo" style="font-family:Cambo">Cambo*</option>
+      <option value="average" style="font-family:Average">Average*</option>
+      <option value="fjord" style="font-family:'Fjord One'">Fjord One*</option>
+      <option value="esteban" style="font-family:Esteban">Esteban*</option>
+      <option value="gentium" style="font-family:'Gentium Book Plus'">Gentium Book Plus</option>
+      <option value="ledger" style="font-family:Ledger">Ledger*</option>
+      <option value="andada" style="font-family:'Andada Pro'">Andada Pro</option>
+      <option value="literata" style="font-family:Literata">Literata</option>
+      <option value="aleo" style="font-family:Aleo">Aleo</option>
+      <option value="bree" style="font-family:'Bree Serif'">Bree Serif*</option>
+      <option value="copse" style="font-family:Copse">Copse*</option>
+      <option value="kreon" style="font-family:Kreon">Kreon*</option>
+      <option disabled>————</option>
       <option value="hedvig" style="font-family:'Hedvig Letters Serif'">Hedvig Letters Serif*</option>
       <option value="josefinSlab" style="font-family:'Josefin Slab'">Josefin Slab</option>
       <option value="robotoSerif" style="font-family:'Roboto Serif'">Roboto Serif</option>
@@ -1088,6 +1116,19 @@
   // country lettering choices
   // sc: the font has small capitals, so "Canada" shows a full-size C and smaller capitals after it
   var LETTERING = {
+    ovo: { font: '400 {s}px Ovo, Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: 'Ovo, Georgia, serif' },
+    cambo: { font: '400 {s}px Cambo, Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: 'Cambo, Georgia, serif' },
+    average: { font: '400 {s}px Average, Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: 'Average, Georgia, serif' },
+    fjord: { font: '400 {s}px "Fjord One", Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: '"Fjord One", Georgia, serif' },
+    esteban: { font: '400 {s}px Esteban, Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: 'Esteban, Georgia, serif' },
+    gentium: { font: '400 {s}px "Gentium Book Plus", Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: '"Gentium Book Plus", Georgia, serif' },
+    ledger: { font: '400 {s}px Ledger, Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: 'Ledger, Georgia, serif' },
+    andada: { font: '500 {s}px "Andada Pro", Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: '"Andada Pro", Georgia, serif' },
+    literata: { font: '500 {s}px Literata, Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: 'Literata, Georgia, serif' },
+    aleo: { font: '500 {s}px Aleo, Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: 'Aleo, Georgia, serif' },
+    bree: { font: '400 {s}px "Bree Serif", Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: '"Bree Serif", Georgia, serif' },
+    copse: { font: '400 {s}px Copse, Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: 'Copse, Georgia, serif' },
+    kreon: { font: '500 {s}px Kreon, Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: 'Kreon, Georgia, serif' },
     hedvig: { font: '400 {s}px "Hedvig Letters Serif", Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: '"Hedvig Letters Serif", Georgia, serif' },
     josefinSlab: { font: '600 {s}px "Josefin Slab", Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: '"Josefin Slab", Georgia, serif' },
     robotoSerif: { font: '500 {s}px "Roboto Serif", Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: '"Roboto Serif", Georgia, serif' },
