@@ -75,7 +75,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 51</div>
+<div class="tag">World Test 52</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -1833,7 +1833,8 @@
     // Southern: centered on the map's middle meridian when that is open water with room; when the middle is the narrow
     // Drake Passage (or other land is close), it slides along the same latitude to the nearest open stretch
     // the name never covers 77°W–44°W: about a degree west of Chile's coast, to east of the ridges beyond the Drake Passage
-    'm:Southern Ocean': { tries: [{ screenCenter: true, below: -60, gap: 5, avoid: [-77, -44] }] },   // tops of the letters a few pixels under the 60°S line (the ocean's edge)
+    'm:Southern Ocean': { tries: [{ screenCenter: true, below: -60, gap: 5, avoid: [-77, -44] },
+      { screenCenter: true, below: -60, gap: 5, avoid: [-77, -44], strict: 0.25 }, { screenCenter: true, below: -60, gap: 3, tight: true, avoid: [-77, -44], strict: 0.25 }] },   // tops of the letters a few pixels under the 60°S line (the ocean's edge)
     'm:Arctic Ocean': { tries: [{ screenCenter: true, lat: 79, strict: true }, { screenCenter: true, lat: 86.8 }] },
     'u:Europe': { line: [[9.19, 45.46], [50.88, 57.52]] },   // the Monaco–Kazan line shifted up-right: Milan to a point north of Kazan
     'u:Asia': { a: [95, 44], tilt: 0 },   // centered between the Caspian's east shore (~52E) and the Pacific coast at Svetlaya (~138E)
@@ -2007,7 +2008,7 @@
         }
       }
       // small-island leeway: islands may fall between letters, never crowd the ends of the name
-      if (typeof strict === 'number' && strict < pad && it.kind === 'ocean' && endC < pad * B.f) { whyR = 'island crowds the end of the name'; return null; }
+      if (typeof strict === 'number' && strict < pad && it.kind === 'ocean' && ov && ov.islands && endC < pad * B.f) { whyR = 'island crowds the end of the name'; return null; }
       if (strict && !hullPts && minC < (strict === true ? pad : strict) * B.f) { whyR = 'too close to land (' + (minC / B.f).toFixed(2) + ' < ' + (strict === true ? pad : strict) + ')'; return null; }
       if (hullPts) return { gl: gl, score: 0 };
       var mx = d3.mean(gl, function (q) { return q.x; }), my = d3.mean(gl, function (q) { return q.y; }), an = P.ang;
@@ -2059,7 +2060,17 @@
     // 2. hand-placed spots. An entry may list several tries in order. screenCenter: true puts the spot under the middle of
     //    the screen; strict: true asks the usual margin from land; avoid: [west, east] keeps every letter out of that span of
     //    longitudes, sliding as little as possible and staying on screen
-    var tries = ov ? (ov.tries || (ov.a ? [ov] : [])) : [];
+    var cutOff = false, prefY = null;
+    if (it.kind === 'unit' && it.lvl === 'cont') {
+      for (var ey = 0; ey < M.h && !cutOff; ey += 2) if (M.ids[ey * M.w] === own || M.ids[ey * M.w + M.w - 1] === own) cutOff = true;
+      if (ov && ov.a) { var pv = projection(ov.a); if (pv && isFinite(pv[1]) && pv[1] > 0 && pv[1] < H) prefY = pv[1]; }
+      // only when the hand spot itself is near or past the screen's side (a whole continent at world view keeps its spot)
+      if (cutOff && ov && (ov.a || ov.line)) {
+        var pv2 = projection(ov.a || ov.line[0]), hw = blocks[0] ? blocks[0].width / 2 + blocks[0].f * 2 : 0;
+        if (pv2 && isFinite(pv2[0]) && pv2[0] - hw > 0 && pv2[0] + hw < W && pv2[1] > 0 && pv2[1] < H) cutOff = false;
+      }
+    }
+    var tries = cutOff ? [] : ov ? (ov.tries || (ov.a ? [ov] : [])) : [];
     for (var tI = 0; tI < tries.length; tI++) {
       var T = tries[tI], ta = T.a;
       if (T.screenCenter) {
@@ -2069,7 +2080,7 @@
       if (!ta || !visible(ta)) continue;
       for (var ob = 0; ob < blocks.length; ob++) {
         if (T.below !== undefined) {   // the name's middle sits half its height plus a gap under that latitude, at this size
-          var pL = projection([ta[0], T.below]), iv = pL && projection.invert ? projection.invert([pL[0], pL[1] + Math.max(T.gap, blocks[ob].f * 0.7) + blocks[ob].f * 0.42]) : null;
+          var pL = projection([ta[0], T.below]), iv = pL && projection.invert ? projection.invert([pL[0], pL[1] + Math.max(T.gap, blocks[ob].f * (T.tight ? 0.4 : 0.7)) + blocks[ob].f * 0.42]) : null;
           if (!iv || !isFinite(iv[1])) continue;
           ta = [ta[0], iv[1]];
         } else if (it.kind === 'ocean' && !T.line) ta = [ta[0], clearLat(ta[0], (T.a || ta)[1], blocks[ob].f, T.dir)];
@@ -2099,14 +2110,14 @@
       var sx = 0, sy = 0, cnt = 0;
       for (var yy = 0; yy < M.h; yy += 2) for (var xx = 0; xx < M.w; xx += 2) if (M.ids[yy * M.w + xx] === own) { sx += xx; sy += yy; cnt++; }
       if (cnt) {
-        var cxp = sx / cnt / ID_S, cyp = sy / cnt / ID_S, rowsO = [0, -1, 1, -2, 2, -3, 3, -4, 4];
+        var cxp = sx / cnt / ID_S, cyp = prefY !== null ? (prefY + sy / cnt / ID_S) / 2 : sy / cnt / ID_S, rowsO = [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5];
         for (var bo = 0; bo < blocks.length; bo++) for (var oi = 0; oi < rowsO.length; oi++) {
           var yS = cyp + rowsO[oi] * blocks[bo].f * 1.3, my = Math.round(yS * ID_S); if (my < 0 || my >= M.h) continue;
           var rr0 = [], r0 = -1, gp = 0;
           for (var mx2 = 0; mx2 <= M.w; mx2++) {
             var onO = mx2 < M.w && M.ids[my * M.w + mx2] === own;
             if (onO) { if (r0 < 0) r0 = mx2; gp = 0; }
-            else if (r0 >= 0 && mx2 < M.w && gp < 2) gp++;
+            else if (r0 >= 0 && mx2 < M.w && gp < Math.max(2, blocks[bo].f * 0.6 * ID_S)) gp++;
             else if (r0 >= 0) { rr0.push([r0, mx2 - 1 - gp]); r0 = -1; gp = 0; }
           }
           if (!rr0.length) continue;
