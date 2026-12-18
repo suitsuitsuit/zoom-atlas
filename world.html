@@ -88,7 +88,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 56</div>
+<div class="tag">World Test 57</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -1886,13 +1886,14 @@
     // the name never covers 77°W–44°W: about a degree west of Chile's coast, to east of the ridges beyond the Drake Passage
     'm:Southern Ocean': { tries: [{ screenCenter: true, below: -60, gap: 5, avoid: [-77, -44] },
       { screenCenter: true, below: -60, gap: 5, avoid: [-77, -44], strict: 0.25 }, { screenCenter: true, below: -60, gap: 3, tight: true, avoid: [-77, -44], strict: 0.25 }] },   // tops of the letters a few pixels under the 60°S line (the ocean's edge)
-    'm:Arctic Ocean': { tries: [{ screenCenter: true, lat: 79, strict: true }, { screenCenter: true, lat: 86.8 }] },
+    'm:Arctic Ocean': { tries: [{ screenCenter: true, lat: 79, strict: true }, { screenCenter: true, lat: 86.8 }, { screenCenter: true, lat: 85 },
+      { screenCenter: true, lat: 86.8, strict: 0.25 }, { screenCenter: true, lat: 88, strict: 0.25 }] },
     'u:Europe': { line: [[9.19, 45.46], [50.88, 57.52]] },   // the Monaco–Kazan line shifted up-right: Milan to a point north of Kazan
     'u:Asia': { a: [96.3, 42.75], tilt: 0 },   // half a letter down and east, off the Tian Shan
     'u:Africa': { a: [19.7, 11.25], tilt: 0 },   // centered on the broad Sahel and Sahara
     // on the ice, kept clear of the coast by about half a letter height (like the oceans' margin from land)
     'u:Antarctica': { tries: [-82, -80, -78, -76, -74.5, -73].map(function (L) { return { screenCenter: true, lat: L, strict: 0.5 }; }) },
-    'u:North America': { a: [-97.8, 49], tilt: 0 },   // stacked: the 49th-parallel border runs between NORTH and AMERICA
+    'u:North America': { a: [-97.8, 49], topBase: 49, tilt: 0 },   // stacked: the 49th-parallel border is the baseline of NORTH
     'u:Australia': { a: [134, -25], tilt: 0 },
     'm:North Atlantic Ocean': { a: [-42, 31], tilt: 0 },
     'm:South Atlantic Ocean': { a: [-17, -24], tilt: 0 },
@@ -2147,6 +2148,11 @@
           var pL = projection([ta[0], T.below]), iv = pL && projection.invert ? projection.invert([pL[0], pL[1] + Math.max(T.gap, blocks[ob].f * (T.tight ? 0.4 : 0.7)) + blocks[ob].f * 0.42]) : null;
           if (!iv || !isFinite(iv[1])) continue;
           ta = [ta[0], iv[1]];
+        } else if (T.topBase !== undefined) {   // that latitude is the baseline of the first line (caps sit 0.35 of a size below the middle)
+          var pT = projection([ta[0], T.topBase]), Bt = blocks[ob];
+          var cY = pT ? pT[1] + (Bt.lines.length === 2 ? 0.585 - 0.35 : -0.35) * Bt.f : null;
+          var ivT = cY !== null && projection.invert ? projection.invert([pT[0], cY]) : null;
+          if (ivT && isFinite(ivT[1])) ta = [ta[0], ivT[1]];
         } else if (it.kind === 'ocean' && !T.line) ta = [ta[0], clearLat(ta[0], (T.a || ta)[1], blocks[ob].f, T.dir)];
         var cands0 = [ta];
         if (T.avoid) {
@@ -2454,7 +2460,7 @@
     M = (!interacting && !warpNow) ? M_idle : null;
     var zsAll = Math.max(0.8, Math.min(2.2, Math.sqrt(projection.scale() * Math.PI / 180 / 4.4)));
     var UIR = [];
-    ['status', 'toggle-panel', 'panel', 'credit'].map(function (id) { return document.getElementById(id); }).concat([document.querySelector('.tag')]).forEach(function (el) {
+    ['status', 'toggle-panel', 'credit'].map(function (id) { return document.getElementById(id); }).concat([document.querySelector('.tag')]).forEach(function (el) {
       if (!el) return; var r = el.getBoundingClientRect(); if (r.width > 0 && r.height > 0) UIR.push(r);
     });
     function underUI(q) {
