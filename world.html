@@ -73,7 +73,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 46</div>
+<div class="tag">World Test 47</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -1753,14 +1753,14 @@
       var total = f * (d3.sum(adv) + sp * (t.length - 1));
       out.push({ text: t, adv: adv, scl: scl, sp: sp, total: total }); width = Math.max(width, total);
     }
-    return { f: f, lines: out, width: width, height: f * (two ? 2.15 : 1) };
+    return { f: f, lines: out, width: width, height: f * (two ? 2.1 : 1) };
   }
   function blockGlyphs(B, P) {
     var gl = [];
     B.lines.forEach(function (ln, li) {
       var g = placeGlyphs(P, ln.text, ln.adv, B.f, ln.sp, P.Lp / 2 - ln.total / 2, ln.scl);
       if (B.lines.length === 2) {
-        var off = (li === 0 ? -0.56 : 0.56) * B.f * 1.08;
+        var off = (li === 0 ? -0.585 : 0.585) * B.f;   // lines 1.17 letter-sizes apart
         g.forEach(function (q) { q.x += -Math.sin(q.a) * off; q.y += Math.cos(q.a) * off; });
       }
       gl = gl.concat(g);
@@ -1782,15 +1782,15 @@
     } else if (it.kind === 'unit') {
       // every continent name the same size and spacing: about 1.2 times the ocean names, widely spaced so it reads as an area;
       // a two-word name stacks onto two lines (same spacing) only when one line doesn't fit
-      if (it.lvl === 'cont') { var Bc = makeBlock(st, it.names[0], 15.5 * zs, 0.3, false); if (Bc) list.push(Bc); var Bc2 = makeBlock(st, it.names[0], 15.5 * zs, 0.3, true, true); if (Bc2) list.push(Bc2);
-        [false, true].forEach(function (two) { var Bs = makeBlock(st, it.names[0], 13 * zs, 0.24, two, true); if (Bs) list.push(Bs); }); return list; }
+      if (it.lvl === 'cont') { var Bc = makeBlock(st, it.names[0], 15.5 * zs, 0.2, false); if (Bc) list.push(Bc); var Bc2 = makeBlock(st, it.names[0], 15.5 * zs, 0.2, true, true); if (Bc2) list.push(Bc2);
+        [false, true].forEach(function (two) { var Bs = makeBlock(st, it.names[0], 13 * zs, 0.16, two, true); if (Bs) list.push(Bs); }); return list; }
       var fu = 10.5 * zs, su = 0.08;
       [1, 0.88].forEach(function (k) { var B = makeBlock(st, it.names[0], fu * k, su, false); if (B) list.push(B); });
       if (it.lvl === 'sub') [1, 0.88].forEach(function (k) { var B = makeBlock(st, it.names[0], fu * k, 0.06, true); if (B) list.push(B); });
     } else {
       // the water ladder: oceans, major seas, seas and gulfs, straits; each kind one size, never shrunk
       var ocean = it.kind === 'ocean', narrow = /strait|channel|sound|passage/.test(it.sub || '');
-      var f0 = (ocean ? 14 : it.major ? 11.5 : narrow ? 9 : 10.5) * zs, spc0 = ocean ? 0.45 : it.marginal ? 0.14 : 0.06;
+      var f0 = (ocean ? 14 : it.major ? 11.5 : narrow ? 9 : 10.5) * zs, spc0 = ocean ? 0.3 : it.marginal ? 0.14 : 0.06;
       [[1, 1], [1, 0.55]].forEach(function (v) {
         var f = f0 * v[0]; if (f < 7.5) return;
         var B = makeBlock(st, it.names[0], f, spc0 * v[1], false); if (B) list.push(B);
@@ -1833,7 +1833,8 @@
     'u:Europe': { line: [[9.19, 45.46], [50.88, 57.52]] },   // the Monaco–Kazan line shifted up-right: Milan to a point north of Kazan
     'u:Asia': { a: [95, 44], tilt: 0 },   // centered between the Caspian's east shore (~52E) and the Pacific coast at Svetlaya (~138E)
     'u:Africa': { a: [21, 10], tilt: 0 },   // level with the Horn
-    'u:Antarctica': { tries: [{ screenCenter: true, lat: -80 }, { screenCenter: true, lat: -76 }, { screenCenter: true, lat: -73 }] },
+    // on the ice, kept clear of the coast by about half a letter height (like the oceans' margin from land)
+    'u:Antarctica': { tries: [-82, -80, -78, -76, -74.5, -73].map(function (L) { return { screenCenter: true, lat: L, strict: 0.5 }; }) },
     'u:North America': { a: [-97.8, 46], tilt: 0 },   // just over the Great Plains; the A reaches the border at Sault Ste. Marie
     'u:Australia': { a: [134, -25], tilt: 0 },
     'm:North Atlantic Ocean': { a: [-42, 31], tilt: 0 },
