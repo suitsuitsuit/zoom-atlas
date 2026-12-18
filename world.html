@@ -88,7 +88,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 54</div>
+<div class="tag">World Test 56</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -317,9 +317,20 @@
     var cy = top + wantH / 2;
     // screen = k * (position at zoom 1) + offset; put the map's middle at the window's middle
     transform.k = k; transform.x = W / 2 - a.cx * k; transform.y = cy - a.cy * k;
-    // frame the middle of the screen on 6°N rather than the equator, as atlases do
-    applyView(); var pN = projection([state.lon, 6]);
-    if (pN && isFinite(pN[1])) transform.y += cy - pN[1];
+    // the opening view must show the Arctic Ocean and Antarctica with room for their names: from the pole line down to
+    // about 83°S. Where filling the window would crop more than that (wide screens), zoom out just enough and put the
+    // pole line at the top edge; otherwise frame the middle of the screen on 6°N, as atlases do
+    applyView();
+    var pP = projection([state.lon, 90]), pS = projection([state.lon, -83]);
+    if (pP && pS && isFinite(pP[1]) && isFinite(pS[1]) && pS[1] - pP[1] > wantH) {
+      var fz = wantH / (pS[1] - pP[1]);
+      transform.k *= fz; transform.x = W / 2 - (W / 2 - transform.x) * fz;
+      applyView(); var pP2 = projection([state.lon, 90]);
+      if (pP2 && isFinite(pP2[1])) transform.y += top - pP2[1];
+    } else {
+      var pN = projection([state.lon, 6]);
+      if (pN && isFinite(pN[1])) transform.y += cy - pN[1];
+    }
     clampY();
   }
   function rebuildKeepingView(v) {
@@ -1248,6 +1259,7 @@
         var major = cls === 'sea' && sr <= 1 && !marginal;
         // oceans split at the equator (North/South) are named once as a whole; the halves appear when zoomed in
         var half = isOcean && /^(north|south) (atlantic|pacific)/i.test(name);
+        if (isOcean) OCEAN_G.push(f.geometry);
         labelItems.push({ id: 'm:' + name, kind: isOcean ? 'ocean' : 'sea', sub: cls, major: major, marginal: marginal, names: [name], path: g.path, widthDeg: g.width,
           anchors: ancW.anchors, cent: ancW.cent, minZ: -1, geoms: [f.geometry],
           minPpd: half ? 10 : isOcean || major ? 0 : narrowW ? 11 : 6.5, tier: isOcean || major ? (isOcean ? 0 : 1) : narrowW || marginal ? 3 : 2,
@@ -1876,11 +1888,11 @@
       { screenCenter: true, below: -60, gap: 5, avoid: [-77, -44], strict: 0.25 }, { screenCenter: true, below: -60, gap: 3, tight: true, avoid: [-77, -44], strict: 0.25 }] },   // tops of the letters a few pixels under the 60°S line (the ocean's edge)
     'm:Arctic Ocean': { tries: [{ screenCenter: true, lat: 79, strict: true }, { screenCenter: true, lat: 86.8 }] },
     'u:Europe': { line: [[9.19, 45.46], [50.88, 57.52]] },   // the Monaco–Kazan line shifted up-right: Milan to a point north of Kazan
-    'u:Asia': { a: [95, 44], tilt: 0 },   // centered between the Caspian's east shore (~52E) and the Pacific coast at Svetlaya (~138E)
-    'u:Africa': { a: [21, 10], tilt: 0 },   // level with the Horn
+    'u:Asia': { a: [96.3, 42.75], tilt: 0 },   // half a letter down and east, off the Tian Shan
+    'u:Africa': { a: [19.7, 11.25], tilt: 0 },   // centered on the broad Sahel and Sahara
     // on the ice, kept clear of the coast by about half a letter height (like the oceans' margin from land)
     'u:Antarctica': { tries: [-82, -80, -78, -76, -74.5, -73].map(function (L) { return { screenCenter: true, lat: L, strict: 0.5 }; }) },
-    'u:North America': { a: [-97.8, 46], tilt: 0 },   // just over the Great Plains; the A reaches the border at Sault Ste. Marie
+    'u:North America': { a: [-97.8, 49], tilt: 0 },   // stacked: the 49th-parallel border runs between NORTH and AMERICA
     'u:Australia': { a: [134, -25], tilt: 0 },
     'm:North Atlantic Ocean': { a: [-42, 31], tilt: 0 },
     'm:South Atlantic Ocean': { a: [-17, -24], tilt: 0 },
@@ -1888,7 +1900,7 @@
     'm:South Pacific Ocean': { a: [-125, -28], tilt: 0 },
     'm:Indian Ocean': { a: [78, -20.2], islands: true, tilt: 0 },   // above the Tropic of Capricorn, level with Mauritius
     'm:Arabian Sea': { a: [64, 15], tilt: 0 },
-    'u:South America': { a: [-57, -8], tilt: 0 },   // Recife's latitude, centered between the Peruvian coast and Recife
+    'u:South America': { a: [-58.3, -8], tilt: 0 },   // half a letter west, away from the water at São Luís
     'c:CAN': { a: [-97, 57], tilt: 0 },
     'c:RUS': { a: [97, 62], tilt: 0 },
     'c:USA': { a: [-99, 39.5], tilt: 0 },
@@ -1911,6 +1923,19 @@
   }
   // the stretch of open water along a latitude that is visible on screen; returns the middle of the stretch that holds the
   // preferred longitude (or the widest one). Tiny islands (a degree or two) don't break a stretch.
+  // an ocean's own water = anywhere not inside another ocean (seas like the Sargasso are separate polygons, still its water)
+  var OCEAN_G = [];
+  function ownWater(geoms, ll) {
+    if (!geoms || !geoms.length) return true;
+    for (var g = 0; g < OCEAN_G.length; g++) {
+      if (geoms.indexOf(OCEAN_G[g]) >= 0) continue;
+      var G = OCEAN_G[g];
+      if (!G._bb) G._bb = d3.geoBounds(G);   // quick latitude check before the full test
+      if (ll[1] < G._bb[0][1] - 0.5 || ll[1] > G._bb[1][1] + 0.5) continue;
+      if (inGeoms([G], ll)) return false;
+    }
+    return true;
+  }
   function inGeoms(geoms, ll) {
     if (!geoms || !geoms.length) return true;
     for (var g = 0; g < geoms.length; g++) {
@@ -1934,7 +1959,7 @@
     for (var d = -179; d <= 179; d += 1) {
       var lon = ((state.lon + d + 540) % 360) - 180, p = projection([lon, lat]);
       var on = p && isFinite(p[0]) && p[0] >= 0 && p[0] <= W && p[1] >= 0 && p[1] <= H;
-      var wet = on && M.ids[midx(p[0], p[1])] === 1 && inGeoms(geoms, [lon, lat]);
+      var wet = on && M.ids[midx(p[0], p[1])] === 1 && ownWater(geoms, [lon, lat]);
       if (wet) { if (!cur) cur = { d0: d, pts: [] }; cur.d1 = d; cur.pts.push({ d: d, x: p[0], y: p[1] }); gap = 0; }
       else if (cur && on && gap < 2) gap++;
       else if (cur) { runs.push(cur); cur = null; gap = 0; }
@@ -2043,7 +2068,7 @@
       if (it.kind === 'ocean' && it.geoms && it.geoms.length && projection.invert) {
         for (var gq = 0; gq < gl.length; gq += 2) {
           var llq = projection.invert([gl[gq].x, gl[gq].y]);
-          if (llq && isFinite(llq[0]) && !inGeoms(it.geoms, llq)) { whyR = 'letters run into another ocean'; return null; }
+          if (llq && isFinite(llq[0]) && !ownWater(it.geoms, llq)) { whyR = 'letters run into another ocean'; return null; }
         }
       }
       // small-island leeway: islands may fall between letters, never crowd the ends of the name
