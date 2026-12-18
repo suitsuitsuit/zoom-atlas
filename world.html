@@ -12,6 +12,19 @@
 <!-- lettering candidates (free, Open Font License) -->
 <link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans+SC:wght@500;700&family=Alegreya:ital,wght@0,500;1,400;1,500&family=Alegreya+Sans:ital,wght@1,400;1,500&family=Marcellus&family=Marcellus+SC&family=Rosario:wght@500;600&family=Belleza&family=Tenor+Sans&family=Signika:wght@500;600&display=swap" rel="stylesheet" />
 <link href="https://fonts.googleapis.com/css2?family=Geologica:wght,SHRP@500,60&display=swap" rel="stylesheet" />
+<!-- quiet serifs, and italics for the water names (one request each) -->
+<link href="https://fonts.googleapis.com/css2?family=Hedvig+Letters+Serif&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Josefin+Slab:ital,wght@0,600;1,400&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Serif:ital,wght@0,500;1,400&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=PT+Serif:ital,wght@0,400;1,400&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:ital,wght@0,500;1,400&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Spectral:ital,wght@0,500;1,400&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Quattrocento&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Merriweather:ital,wght@0,400;1,400&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;1,400&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Rosario:ital,wght@1,400&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:ital,wght@1,400&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@1,400&display=swap" rel="stylesheet" />
 <title>Zoom Atlas - World View Test</title>
 <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/d3-geo-projection@4.0.0/dist/d3-geo-projection.min.js"></script>
@@ -75,7 +88,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 53</div>
+<div class="tag">World Test 54</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -135,23 +148,35 @@
   <div class="row">
     <div class="label">Lettering</div>
     <select id="font-pick" class="chip" style="padding-right:6px">
-      <option value="alegreya">Alegreya Sans SC</option>
-      <option value="alegreyaSerif">Alegreya (serif)</option>
-      <option value="marcellusSC">Marcellus SC</option>
-      <option value="marcellusFaux">Marcellus, tall small caps</option>
-      <option value="marcellus">Marcellus</option>
-      <option value="bellezaFaux">Belleza, tall small caps</option>
-      <option value="belleza">Belleza</option>
-      <option value="tenor">Tenor Sans</option>
-      <option value="rosario">Rosario</option>
-      <option value="signika">Signika</option>
-      <option value="geologica">Geologica (sharpened)</option>
-      <option value="condensed">Barlow Condensed</option>
-      <option value="classic">Source Serif</option>
-      <option value="light">Inter light</option>
-      <option value="bold">Inter bold</option>
+      <option value="hedvig" style="font-family:'Hedvig Letters Serif'">Hedvig Letters Serif*</option>
+      <option value="josefinSlab" style="font-family:'Josefin Slab'">Josefin Slab</option>
+      <option value="robotoSerif" style="font-family:'Roboto Serif'">Roboto Serif</option>
+      <option value="ptSerif" style="font-family:'PT Serif'">PT Serif</option>
+      <option value="plexSerif" style="font-family:'IBM Plex Serif'">IBM Plex Serif</option>
+      <option value="spectral" style="font-family:Spectral">Spectral</option>
+      <option value="quattro" style="font-family:Quattrocento">Quattrocento*</option>
+      <option value="sourceSerif" style="font-family:'Source Serif 4'">Source Serif 4</option>
+      <option value="merriweather" style="font-family:Merriweather">Merriweather</option>
+      <option value="cormorant" style="font-family:'Cormorant Garamond'">Cormorant Garamond</option>
+      <option disabled>————</option>
+      <option value="alegreya" style="font-family:'Alegreya Sans SC'">Alegreya Sans SC</option>
+      <option value="alegreyaSerif" style="font-family:Alegreya">Alegreya (serif)</option>
+      <option value="marcellusSC" style="font-family:'Marcellus SC'">Marcellus SC*</option>
+      <option value="marcellusFaux" style="font-family:Marcellus">Marcellus, tall small caps*</option>
+      <option value="marcellus" style="font-family:Marcellus">Marcellus*</option>
+      <option value="bellezaFaux" style="font-family:Belleza">Belleza, tall small caps*</option>
+      <option value="belleza" style="font-family:Belleza">Belleza*</option>
+      <option value="tenor" style="font-family:'Tenor Sans'">Tenor Sans*</option>
+      <option value="rosario" style="font-family:Rosario">Rosario</option>
+      <option value="signika" style="font-family:Signika">Signika*</option>
+      <option value="geologica" style="font-family:Geologica">Geologica (sharpened)*</option>
+      <option value="condensed" style="font-family:'Barlow Semi Condensed'">Barlow Condensed</option>
+      <option value="classic" style="font-family:'Source Serif 4'">Source Serif</option>
+      <option value="light" style="font-family:Inter">Inter light</option>
+      <option value="bold" style="font-family:Inter">Inter bold</option>
     </select>
     <button class="chip" id="sc-btn" title="Small caps: first letter full size, the rest small capitals (Alegreya Sans SC and Marcellus SC)">Small caps</button>
+    <button class="chip" data-italic="match">Italic of land font</button>
     <button class="chip" data-italic="source">Source Serif italic</button>
     <button class="chip" data-italic="alegreya">Alegreya italic</button>
     <button class="chip" data-italic="alegreyaSans">Alegreya Sans italic</button>
@@ -210,7 +235,7 @@
 
   var state = {
     proj: 'winkel', src: 'physical', palette: 'atlas', blend: 'multiply', style: 'full', shade: false,
-    grid: true, labels: true, iceWhite: true, calm: 0.4, focus: true, letter: 'alegreya', smallCaps: true, italic: 'alegreya', opacity: 0.6, sat: 0.45, con: 1.15, gamma: 1, even: 0,
+    grid: true, labels: true, iceWhite: true, calm: 0.4, focus: true, letter: 'alegreya', smallCaps: true, italic: 'match', opacity: 0.6, sat: 0.45, con: 1.15, gamma: 1, even: 0,
     lon: 0,   // longitude at the middle of the map (changes when spinning)
     tilt: 20  // latitude at the middle of the globe face
   };
@@ -990,22 +1015,32 @@
   // country lettering choices
   // sc: the font has small capitals, so "Canada" shows a full-size C and smaller capitals after it
   var LETTERING = {
-    alegreya:    { font: '500 {s}px "Alegreya Sans SC", "Alegreya Sans", sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.08, sc: true },
-    alegreyaSerif: { font: '500 {s}px Alegreya, Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.04 },
-    marcellusSC: { font: '400 {s}px "Marcellus SC", Marcellus, serif', tone: true, halo: 'rgba(255,252,245,0.7)', scale: 1.02, sc: true },
+    hedvig: { font: '400 {s}px "Hedvig Letters Serif", Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: '"Hedvig Letters Serif", Georgia, serif' },
+    josefinSlab: { font: '600 {s}px "Josefin Slab", Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: '"Josefin Slab", Georgia, serif' },
+    robotoSerif: { font: '500 {s}px "Roboto Serif", Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: '"Roboto Serif", Georgia, serif' },
+    ptSerif: { font: '400 {s}px "PT Serif", Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: '"PT Serif", Georgia, serif' },
+    plexSerif: { font: '500 {s}px "IBM Plex Serif", Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: '"IBM Plex Serif", Georgia, serif' },
+    spectral: { font: '500 {s}px Spectral, Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: 'Spectral, Georgia, serif' },
+    quattro: { font: '400 {s}px Quattrocento, Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: 'Quattrocento, Georgia, serif' },
+    sourceSerif: { font: '500 {s}px "Source Serif 4", Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: '"Source Serif 4", Georgia, serif' },
+    merriweather: { font: '400 {s}px Merriweather, Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: 'Merriweather, Georgia, serif' },
+    cormorant: { font: '600 {s}px "Cormorant Garamond", Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: '"Cormorant Garamond", Georgia, serif' },
+    alegreya:    { font: '500 {s}px "Alegreya Sans SC", "Alegreya Sans", sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.08, sc: true, wfam: '"Alegreya Sans", sans-serif' },
+    alegreyaSerif: { font: '500 {s}px Alegreya, Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.04, wfam: 'Alegreya, Georgia, serif' },
+    marcellusSC: { font: '400 {s}px "Marcellus SC", Marcellus, serif', tone: true, halo: 'rgba(255,252,245,0.7)', scale: 1.02, sc: true, wfam: 'Marcellus, serif' },
     // "tall small caps": capitals throughout, with all but each word's first letter drawn at 87% (real small caps are about 75%)
-    marcellusFaux: { font: '400 {s}px Marcellus, serif', tone: true, halo: 'rgba(255,252,245,0.7)', scale: 1, faux: 0.87 },
-    bellezaFaux:   { font: '400 {s}px Belleza, sans-serif', tone: true, halo: 'rgba(255,252,245,0.7)', scale: 1.05, faux: 0.87 },
-    marcellus:   { font: '400 {s}px Marcellus, serif', tone: true, halo: 'rgba(255,252,245,0.7)', scale: 1 },
-    belleza:     { font: '400 {s}px Belleza, sans-serif', tone: true, halo: 'rgba(255,252,245,0.7)', scale: 1.05 },
-    tenor:       { font: '400 {s}px "Tenor Sans", sans-serif', tone: true, halo: 'rgba(255,252,245,0.7)', scale: 1 },
-    rosario:     { font: '600 {s}px Rosario, sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02 },
-    signika:     { font: '500 {s}px Signika, sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02 },
-    geologica:   { font: '500 {s}px Geologica, sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 0.98 },
-    condensed: { font: '600 {s}px "Barlow Semi Condensed", "Arial Narrow", sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.08 },
-    classic: { font: '600 {s}px "Source Serif 4", Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1 },
-    light:   { font: '500 {s}px Inter, "Helvetica Neue", Arial, sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 0.95 },
-    bold:    { font: '600 {s}px Inter, "Helvetica Neue", Arial, sans-serif', color: '#2b2622', halo: 'rgba(255,252,245,0.62)', scale: 1.25 }
+    marcellusFaux: { font: '400 {s}px Marcellus, serif', tone: true, halo: 'rgba(255,252,245,0.7)', scale: 1, faux: 0.87, wfam: 'Marcellus, serif' },
+    bellezaFaux:   { font: '400 {s}px Belleza, sans-serif', tone: true, halo: 'rgba(255,252,245,0.7)', scale: 1.05, faux: 0.87, wfam: 'Belleza, sans-serif' },
+    marcellus:   { font: '400 {s}px Marcellus, serif', tone: true, halo: 'rgba(255,252,245,0.7)', scale: 1, wfam: 'Marcellus, serif' },
+    belleza:     { font: '400 {s}px Belleza, sans-serif', tone: true, halo: 'rgba(255,252,245,0.7)', scale: 1.05, wfam: 'Belleza, sans-serif' },
+    tenor:       { font: '400 {s}px "Tenor Sans", sans-serif', tone: true, halo: 'rgba(255,252,245,0.7)', scale: 1, wfam: '"Tenor Sans", sans-serif' },
+    rosario:     { font: '600 {s}px Rosario, sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: 'Rosario, sans-serif' },
+    signika:     { font: '500 {s}px Signika, sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.02, wfam: 'Signika, sans-serif' },
+    geologica:   { font: '500 {s}px Geologica, sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 0.98, wfam: 'Geologica, sans-serif' },
+    condensed: { font: '600 {s}px "Barlow Semi Condensed", "Arial Narrow", sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1.08, wfam: '"Barlow Semi Condensed", sans-serif' },
+    classic: { font: '600 {s}px "Source Serif 4", Georgia, serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 1, wfam: '"Source Serif 4", Georgia, serif' },
+    light:   { font: '500 {s}px Inter, "Helvetica Neue", Arial, sans-serif', tone: true, halo: 'rgba(255,252,245,0.6)', scale: 0.95, wfam: 'Inter, sans-serif' },
+    bold:    { font: '600 {s}px Inter, "Helvetica Neue", Arial, sans-serif', color: '#2b2622', halo: 'rgba(255,252,245,0.62)', scale: 1.25, wfam: 'Inter, sans-serif' }
   };
   var LABEL_STYLE = {
     country: { font: '600 {s}px Inter, "Helvetica Neue", Arial, sans-serif', color: '#2b2622', halo: 'rgba(255,252,245,0.62)', caps: true, minPx: 8, maxSpacing: 1.1 },
@@ -1272,7 +1307,9 @@
       var col = lt.tone && state.opacity > 0.15 ? (it.ice && state.iceWhite ? '#34424e' : darkOf(countries ? unitColor(it.fi + 2) : (PALETTES[state.palette][it.m] || '#888888'))) : (lt.color || '#2b2622');
       return { font: lt.font, color: col, halo: lt.halo, caps: !(lt.sc && state.smallCaps), faux: lt.faux && state.smallCaps ? lt.faux : 0, minPx: 7, scale: lt.scale };
     }
-    var ital = state.italic === 'alegreya' ? s.font.replace('"Source Serif 4"', 'Alegreya')
+    var lw = LETTERING[state.letter] || LETTERING.alegreya;
+    var ital = state.italic === 'match' && lw.wfam ? s.font.replace('"Source Serif 4", Georgia, serif', lw.wfam)
+      : state.italic === 'alegreya' ? s.font.replace('"Source Serif 4"', 'Alegreya')
       : state.italic === 'alegreyaSans' ? s.font.replace('"Source Serif 4", Georgia, serif', '"Alegreya Sans", sans-serif') : s.font;
     if (it.kind === 'ocean' || it.kind === 'sea') {
       // pale letters on dark water, deep blue letters on light water
@@ -2650,10 +2687,12 @@
   }
   function useFonts() {
     var fonts = [(LETTERING[state.letter] || LETTERING.alegreya).font.replace('{s}', '16'),
+      state.italic === 'match' ? 'italic 400 16px ' + ((LETTERING[state.letter] || LETTERING.alegreya).wfam || 'serif') :
       state.italic === 'alegreya' ? 'italic 400 16px Alegreya' : state.italic === 'alegreyaSans' ? 'italic 400 16px "Alegreya Sans"' : 'italic 400 16px "Source Serif 4"'];
     if (document.fonts && document.fonts.load) Promise.all(fonts.map(function (f) { return document.fonts.load(f, 'ABCabc'); })).then(relabel, relabel);
     relabel();
   }
+  document.getElementById('font-pick').value = state.letter;   // the menu starts on the face in use
   document.getElementById('font-pick').addEventListener('change', function (e) { state.letter = e.target.value; useFonts(); });
   on('#sc-btn', function () { state.smallCaps = !state.smallCaps; relabel(); });
   on('[data-italic]', function (b) { state.italic = b.dataset.italic; useFonts(); });
