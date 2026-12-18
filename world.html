@@ -75,7 +75,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 52</div>
+<div class="tag">World Test 53</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -1786,7 +1786,9 @@
     } else if (it.kind === 'unit') {
       // every continent name the same size and spacing: about 1.2 times the ocean names, widely spaced so it reads as an area;
       // a two-word name stacks onto two lines (same spacing) only when one line doesn't fit
-      if (it.lvl === 'cont') { var Bc = makeBlock(st, it.names[0], 15.5 * zs, 0.2, false); if (Bc) list.push(Bc); var Bc2 = makeBlock(st, it.names[0], 15.5 * zs, 0.2, true, true); if (Bc2) list.push(Bc2);
+      if (it.lvl === 'cont') { var Bc = makeBlock(st, it.names[0], 15.5 * zs, 0.2, false), Bc2 = makeBlock(st, it.names[0], 15.5 * zs, 0.2, true, true);
+        // two-word names (NORTH / AMERICA, SOUTH / AMERICA) stack by default; one line only if stacking can't fit
+        if (Bc2) list.push(Bc2); if (Bc) list.push(Bc);
         [false, true].forEach(function (two) { var Bs = makeBlock(st, it.names[0], 13 * zs, 0.16, two, true); if (Bs) list.push(Bs); }); return list; }
       var fu = 10.5 * zs, su = 0.08;
       [1, 0.88].forEach(function (k) { var B = makeBlock(st, it.names[0], fu * k, su, false); if (B) list.push(B); });
