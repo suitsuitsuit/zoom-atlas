@@ -67,13 +67,15 @@
   .hide-panel .panel { display: none; }
   .tip { position: fixed; z-index: 12; pointer-events: none; background: rgba(27,36,43,.9); color: #fff;
     padding: 5px 9px; border-radius: 8px; font-size: 13px; transform: translate(-50%, -130%); display: none; white-space: nowrap; }
+  /* phones: once the map has drawn, the status chip shows only while the controls are open */
+  .narrow.hide-panel.ready .status { display: none; }
   .credit { position: fixed; z-index: 9; right: 8px; bottom: 2px; font-size: 9.5px; color: rgba(27,36,43,.55); }
 </style>
 </head>
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 47</div>
+<div class="tag">World Test 50</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -161,7 +163,9 @@
 <script>
 (function () {
   var statusEl = document.getElementById('status');
-  function setStatus(t) { statusEl.textContent = t; }
+  function setStatus(t) { statusEl.textContent = t; if (/ ms$/.test(t) && !document.body.classList.contains('ready')) { document.body.classList.add('ready'); setTimeout(function () { requestDraw(true); }, 0); } }
+  function markNarrow() { document.body.classList.toggle('narrow', window.innerWidth < 700); }
+  markNarrow(); window.addEventListener('resize', markNarrow);
   window.addEventListener('error', function (e) { setStatus('Error: ' + (e.message || e)); });
   window.addEventListener('unhandledrejection', function (e) { setStatus('Error: ' + ((e.reason && e.reason.message) || e.reason)); });
   if (typeof d3 === 'undefined' || typeof d3.geoWinkel3 !== 'function') {
@@ -1791,9 +1795,10 @@
       // the water ladder: oceans, major seas, seas and gulfs, straits; each kind one size, never shrunk
       var ocean = it.kind === 'ocean', narrow = /strait|channel|sound|passage/.test(it.sub || '');
       var f0 = (ocean ? 14 : it.major ? 11.5 : narrow ? 9 : 10.5) * zs, spc0 = ocean ? 0.3 : it.marginal ? 0.14 : 0.06;
-      [[1, 1], [1, 0.55]].forEach(function (v) {
+      [[1, 1, false], [1, 1, true], [1, 0.55, false], [1, 0.55, true]].forEach(function (v) {
         var f = f0 * v[0]; if (f < 7.5) return;
-        var B = makeBlock(st, it.names[0], f, spc0 * v[1], false); if (B) list.push(B);
+        if (v[2] && !ocean) return;   // only ocean names wrap ("INDIAN / OCEAN") when squeezed
+        var B = makeBlock(st, it.names[0], f, spc0 * v[1], v[2], true); if (B) list.push(B);
       });
     }
     return list;
@@ -1841,7 +1846,7 @@
     'm:South Atlantic Ocean': { a: [-17, -24], tilt: 0 },
     'm:North Pacific Ocean': { a: [-175, 28], tilt: 0 },
     'm:South Pacific Ocean': { a: [-125, -28], tilt: 0 },
-    'm:Indian Ocean': { a: [78, -20.2], tilt: 0 },   // above the Tropic of Capricorn, level with Mauritius
+    'm:Indian Ocean': { a: [78, -20.2], islands: true, tilt: 0 },   // above the Tropic of Capricorn, level with Mauritius
     'm:Arabian Sea': { a: [64, 15], tilt: 0 },
     'u:South America': { a: [-57, -8], tilt: 0 },   // Recife's latitude, centered between the Peruvian coast and Recife
     'c:CAN': { a: [-97, 57], tilt: 0 },
@@ -1866,12 +1871,30 @@
   }
   // the stretch of open water along a latitude that is visible on screen; returns the middle of the stretch that holds the
   // preferred longitude (or the widest one). Tiny islands (a degree or two) don't break a stretch.
+  function inGeoms(geoms, ll) {
+    if (!geoms || !geoms.length) return true;
+    for (var g = 0; g < geoms.length; g++) {
+      var G = geoms[g];
+      if (G._inv === undefined) G._inv = d3.geoArea(G) > 2 * Math.PI;   // rings wound the other way describe the rest of the globe
+      if (d3.geoContains(G, ll) !== G._inv) return true;
+    }
+    return false;
+  }
+  var wrSeq = 0;
   function waterRunCenter(lat, prefLon, geoms) {
+    // same answer for the same mask, ocean and latitude (one-line and two-line settings ask the same question)
+    if (geoms && geoms._wid === undefined) geoms._wid = ++wrSeq;
+    var wKey = lat.toFixed(3) + '|' + prefLon + '|' + (geoms ? geoms._wid : 0);
+    if (!M._wr) M._wr = {};
+    if (wKey in M._wr) return M._wr[wKey];
+    return (M._wr[wKey] = waterRunCenter0(lat, prefLon, geoms));
+  }
+  function waterRunCenter0(lat, prefLon, geoms) {
     var runs = [], cur = null, gap = 0;
     for (var d = -179; d <= 179; d += 1) {
       var lon = ((state.lon + d + 540) % 360) - 180, p = projection([lon, lat]);
       var on = p && isFinite(p[0]) && p[0] >= 0 && p[0] <= W && p[1] >= 0 && p[1] <= H;
-      var wet = on && M.ids[midx(p[0], p[1])] === 1;
+      var wet = on && M.ids[midx(p[0], p[1])] === 1 && inGeoms(geoms, [lon, lat]);
       if (wet) { if (!cur) cur = { d0: d, pts: [] }; cur.d1 = d; cur.pts.push({ d: d, x: p[0], y: p[1] }); gap = 0; }
       else if (cur && on && gap < 2) gap++;
       else if (cur) { runs.push(cur); cur = null; gap = 0; }
@@ -1970,11 +1993,15 @@
         var mE = gl[ge].r * 0.75;
         if (gl[ge].x < mE || gl[ge].y < mE || gl[ge].x > W - mE || gl[ge].y > H - mE) { whyR = 'runs off the screen edge'; return null; }
       }
+      var ends = {}, eAt = 0, endC = Infinity;
+      B.lines.forEach(function (ln) { ends[eAt] = 1; ends[eAt + ln.text.length - 1] = 1; eAt += ln.text.length; });
       for (var g = 0; g < gl.length; g++) {
         var gi = midx(gl[g].x, gl[g].y);
         if (!allowed(gi, gl[g].x, gl[g].y)) { whyR = 'letter off its water/land at ' + Math.round(gl[g].x) + ',' + Math.round(gl[g].y) + ' (id ' + (gi < 0 ? 'off-screen' : M.ids[gi]) + ')'; return null; }
-        if (M.ids[gi] === own) { var cl = M.dt[gi] / ID_S - B.f * 0.38 * (gl[g].s || 1); if (cl < minC) minC = cl; }
+        if (M.ids[gi] === own) { var cl = M.dt[gi] / ID_S - B.f * 0.38 * (gl[g].s || 1); if (cl < minC) minC = cl; if (ends[g] && cl < endC) endC = cl; }
       }
+      // small-island leeway: islands may fall between letters, never crowd the ends of the name
+      if (typeof strict === 'number' && strict < pad && it.kind === 'ocean' && endC < pad * B.f) { whyR = 'island crowds the end of the name'; return null; }
       if (strict && !hullPts && minC < (strict === true ? pad : strict) * B.f) { whyR = 'too close to land (' + (minC / B.f).toFixed(2) + ' < ' + (strict === true ? pad : strict) + ')'; return null; }
       if (hullPts) return { gl: gl, score: 0 };
       var mx = d3.mean(gl, function (q) { return q.x; }), my = d3.mean(gl, function (q) { return q.y; }), an = P.ang;
@@ -2007,14 +2034,17 @@
     if (it.kind === 'ocean' && ov && ov.a) {
       var lats = [0, 5, -5, 10, -10].map(function (d) { return ov.a[1] + d; });
       for (var li2 = 0; li2 < lats.length; li2++) {
+        var ras = [];
         for (var rb = 0; rb < blocks.length; rb++) {
           var la = clearLat(ov.a[0], lats[li2], blocks[rb].f, li2 === 0 ? ov.dir : 0);
-          var ra = waterRunCenter(la, ov.a[0], it.geoms);
+          var ra = waterRunCenter(la, ov.a[0], it.geoms); ras.push([ra, la]);
           if (ra) { var got = take({ bi: rb, a: ra, th: 0 }, blocks[rb], true); if (got) return got; }
-          if (li2 > 0) continue;
-          // at the home latitude, small islands near the name (Mauritius, Rodrigues) don't push it away; it keeps a small margin
-          if (ra) { var got1 = take({ bi: rb, a: ra, th: 0 }, blocks[rb], 0.15); if (got1) return got1; }
-          var got0 = take({ bi: rb, a: [ov.a[0], la], th: 0 }, blocks[rb], 0.15); if (got0) return got0;
+        }
+        if (li2 > 0 || !ov.islands) continue;
+        // at the home latitude, small islands near the name (Mauritius, Rodrigues) don't push it away; it keeps a small margin
+        for (var rb1 = 0; rb1 < blocks.length; rb1++) {
+          if (ras[rb1][0]) { var got1 = take({ bi: rb1, a: ras[rb1][0], th: 0 }, blocks[rb1], 0.15); if (got1) return got1; }
+          var got0 = take({ bi: rb1, a: [ov.a[0], ras[rb1][1]], th: 0 }, blocks[rb1], 0.15); if (got0) return got0;
         }
       }
     }
@@ -2053,7 +2083,7 @@
             var pxLon = p0 && p1 ? Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) : 4;
             oa = [oa[0] - (blocks[ob].width / 2) / Math.max(0.2, pxLon), oa[1]];
           }
-          var got2 = take({ bi: ob, a: oa, th: (T.tilt || 0) * DEG }, blocks[ob], !!T.strict); if (got2) return got2;
+          var got2 = take({ bi: ob, a: oa, th: (T.tilt || 0) * DEG }, blocks[ob], T.strict || (it.kind === 'ocean' ? (ov.islands ? 0.15 : true) : false)); if (got2) return got2;
         }
       }
     }
@@ -2061,12 +2091,24 @@
       var sx = 0, sy = 0, cnt = 0;
       for (var yy = 0; yy < M.h; yy += 2) for (var xx = 0; xx < M.w; xx += 2) if (M.ids[yy * M.w + xx] === own) { sx += xx; sy += yy; cnt++; }
       if (cnt) {
-        var cxp = sx / cnt / ID_S, cyp = sy / cnt / ID_S;
-        var offs = [[0, 0], [0, -1], [0, 1], [-1, 0], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, -2], [0, 2], [-2, 0], [2, 0], [-2, -2], [2, -2], [-2, 2], [2, 2]];
-        for (var bo = 0; bo < blocks.length; bo++) for (var oi = 0; oi < offs.length; oi++) {
-          var llc = projection.invert([cxp + offs[oi][0] * blocks[bo].f * 3, cyp + offs[oi][1] * blocks[bo].f * 1.5]);
-          if (!llc || !isFinite(llc[0]) || !visible(llc)) continue;
-          var gotc = take({ bi: bo, a: llc, th: 0 }, blocks[bo], true); if (gotc) return gotc;
+        var cxp = sx / cnt / ID_S, cyp = sy / cnt / ID_S, rowsO = [0, -1, 1, -2, 2, -3, 3, -4, 4];
+        for (var bo = 0; bo < blocks.length; bo++) for (var oi = 0; oi < rowsO.length; oi++) {
+          var yS = cyp + rowsO[oi] * blocks[bo].f * 1.3, my = Math.round(yS * ID_S); if (my < 0 || my >= M.h) continue;
+          var rr0 = [], r0 = -1, gp = 0;
+          for (var mx2 = 0; mx2 <= M.w; mx2++) {
+            var onO = mx2 < M.w && M.ids[my * M.w + mx2] === own;
+            if (onO) { if (r0 < 0) r0 = mx2; gp = 0; }
+            else if (r0 >= 0 && mx2 < M.w && gp < 2) gp++;
+            else if (r0 >= 0) { rr0.push([r0, mx2 - 1 - gp]); r0 = -1; gp = 0; }
+          }
+          if (!rr0.length) continue;
+          var cxm = cxp * ID_S, runC = rr0.filter(function (r) { return cxm >= r[0] && cxm <= r[1]; })[0] ||
+            rr0.slice().sort(function (a, b) { return (b[1] - b[0]) - (a[1] - a[0]); })[0];
+          if ((runC[1] - runC[0]) / ID_S < blocks[bo].width + blocks[bo].f * 0.7) continue;
+          var xS = (runC[0] + runC[1]) / 2 / ID_S;
+          var lA = projection.invert([xS - 30, yS]), lB = projection.invert([xS + 30, yS]);
+          if (!lA || !lB || !isFinite(lA[0]) || !isFinite(lB[0])) continue;
+          var gotc = take({ bi: bo, line: [lA, lB] }, blocks[bo], 0.35); if (gotc) return gotc;
         }
       }
     }
@@ -2329,7 +2371,7 @@
     M = (!interacting && !warpNow) ? M_idle : null;
     var zsAll = Math.max(0.8, Math.min(2.2, Math.sqrt(projection.scale() * Math.PI / 180 / 4.4)));
     var UIR = [];
-    ['status', 'toggle-panel', 'panel'].map(function (id) { return document.getElementById(id); }).concat([document.querySelector('.tag')]).forEach(function (el) {
+    ['status', 'toggle-panel', 'panel', 'credit'].map(function (id) { return document.getElementById(id); }).concat([document.querySelector('.tag')]).forEach(function (el) {
       if (!el) return; var r = el.getBoundingClientRect(); if (r.width > 0 && r.height > 0) UIR.push(r);
     });
     function underUI(q) {
