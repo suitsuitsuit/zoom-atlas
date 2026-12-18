@@ -75,7 +75,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 50</div>
+<div class="tag">World Test 51</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -2000,6 +2000,12 @@
         if (!allowed(gi, gl[g].x, gl[g].y)) { whyR = 'letter off its water/land at ' + Math.round(gl[g].x) + ',' + Math.round(gl[g].y) + ' (id ' + (gi < 0 ? 'off-screen' : M.ids[gi]) + ')'; return null; }
         if (M.ids[gi] === own) { var cl = M.dt[gi] / ID_S - B.f * 0.38 * (gl[g].s || 1); if (cl < minC) minC = cl; if (ends[g] && cl < endC) endC = cl; }
       }
+      if (it.kind === 'ocean' && it.geoms && it.geoms.length && projection.invert) {
+        for (var gq = 0; gq < gl.length; gq += 2) {
+          var llq = projection.invert([gl[gq].x, gl[gq].y]);
+          if (llq && isFinite(llq[0]) && !inGeoms(it.geoms, llq)) { whyR = 'letters run into another ocean'; return null; }
+        }
+      }
       // small-island leeway: islands may fall between letters, never crowd the ends of the name
       if (typeof strict === 'number' && strict < pad && it.kind === 'ocean' && endC < pad * B.f) { whyR = 'island crowds the end of the name'; return null; }
       if (strict && !hullPts && minC < (strict === true ? pad : strict) * B.f) { whyR = 'too close to land (' + (minC / B.f).toFixed(2) + ' < ' + (strict === true ? pad : strict) + ')'; return null; }
@@ -2033,6 +2039,8 @@
     //    (between coasts on a full view; between the map's or screen's edge and the coast when part of the ocean is out of view)
     if (it.kind === 'ocean' && ov && ov.a) {
       var lats = [0, 5, -5, 10, -10].map(function (d) { return ov.a[1] + d; });
+      var far = []; for (var dd = 15; dd <= 80; dd += 5) { far.push(ov.a[1] + dd, ov.a[1] - dd); }
+      lats = lats.concat(far.filter(function (L) { return L > -58 && L < 72; }));
       for (var li2 = 0; li2 < lats.length; li2++) {
         var ras = [];
         for (var rb = 0; rb < blocks.length; rb++) {
