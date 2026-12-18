@@ -88,7 +88,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div class="status" id="status">Starting…</div>
-<div class="tag">World Test 58</div>
+<div class="tag">World Test 59</div>
 <button class="chip" id="toggle-panel">Hide controls</button>
 <div class="tip" id="tip"></div>
 
@@ -112,7 +112,7 @@
     <button class="chip" data-src="none">None</button>
   </div>
   <div class="row">
-    <div class="label">Country colors</div>
+    <div class="label">Area colors</div>
     <button class="chip" data-pal="pastel">Pastel</button>
     <button class="chip" data-pal="atlas">Atlas</button>
     <button class="chip" data-pal="vibrant">Vibrant</button>
@@ -644,6 +644,26 @@
   // sunlit slopes are lighter and slightly warmer; flat ground keeps the pure color. One table per palette color.
   var ICE_COLOR = '#f2f5f7';
   var coordKey = '', coordLUT = null;
+  // one Coordinated table for any color (continents, regions, shaded countries), cached by color and strength
+  var coordByHex = {}, coordByHexKey = '';
+  function coordTableFor(hex) {
+    var key = state.opacity.toFixed(2);
+    if (key !== coordByHexKey) { coordByHex = {}; coordByHexKey = key; }
+    if (coordByHex[hex]) return coordByHex[hex];
+    var keepP = PALETTES[state.palette]; var saved = coordKey; var t0;
+    var lab = [0, 0, 0], rgb = [0, 0, 0], s = state.opacity, c0 = hex2rgb(hex); rgb2lab(c0[0], c0[1], c0[2], lab);
+    var L = lab[0], C = Math.hypot(lab[1], lab[2]), h = Math.atan2(lab[2], lab[1]) * 180 / Math.PI;
+    C = C * (0.25 + 1.0 * s); L = L + (1 - s) * 0.07;
+    var t = new Uint8ClampedArray(256 * 3);
+    for (var d = 0; d < 256; d++) {
+      var dl = (d - 128) / 180, L2 = L, C2 = C, h2 = h;
+      if (dl < 0) { L2 = L + dl * 0.55; C2 = C * (1 + (-dl) * 0.5); h2 = hueToward(h, 262, Math.min(18, -dl * 40)); }
+      else if (dl > 0) { L2 = Math.min(0.99, L + dl * 0.35); C2 = C * (1 - dl * 0.25); h2 = hueToward(h, 85, Math.min(8, dl * 25)); }
+      lch2rgb(L2, C2, h2, rgb);
+      t[d * 3] = rgb[0]; t[d * 3 + 1] = rgb[1]; t[d * 3 + 2] = rgb[2];
+    }
+    return (coordByHex[hex] = t);
+  }
   function getCoordLUT() {
     var key = state.palette + '|' + state.opacity.toFixed(2);
     if (key === coordKey) return coordLUT;
@@ -729,6 +749,16 @@
     if (idxCanvas.width !== Lt.w || idxCanvas.height !== Lt.h) { idxCanvas.width = Lt.w; idxCanvas.height = Lt.h; }
     var ic = idxCanvas.getContext('2d');
     ic.setTransform(1, 0, 0, 1, 0, 0); ic.clearRect(0, 0, Lt.w, Lt.h); ic.setTransform(r, 0, 0, r, 0, 0);
+    if (UE && UE.list) {
+      // focus layers: tinted areas carry their list number (red + green), unfocused areas, plain land and ice a kind (blue)
+      UE.list.forEach(function (u, i) {
+        var n1 = i + 1;
+        ic.fillStyle = u.plain ? 'rgb(0,0,150)' : !u.tinted ? 'rgb(0,0,100)' : 'rgb(' + (n1 & 255) + ',' + (n1 >> 8) + ',10)';
+        ic.fill(u.path);
+      });
+      if (state.iceWhite) { ic.fillStyle = 'rgb(0,0,220)'; ic.fill(FP.ice); }
+      return ic.getImageData(0, 0, Lt.w, Lt.h).data;
+    }
     for (var gi = 0; gi < 7; gi++) {
       if (!FP.groups[gi]) continue;
       ic.fillStyle = 'rgb(' + (gi * 32 + 16) + ',0,0)'; ic.fill(FP.groups[gi]);
@@ -750,10 +780,40 @@
   function composeAdvanced(Lt, r, base) {
     var w = Lt.w, h = Lt.h, n = w * h;
     var img = base || rasterCanvas.getContext('2d').createImageData(w, h);
+    if (state.blend === 'natural' && !base) return null;
     var od = img.data, idx = countryIndexImage(Lt, r);
     var light = mosaics.light ? sampleLight(Lt) : null;
     var lab = [0, 0, 0], lin = [0, 0, 0];
-    if (state.blend === 'coord') {
+    if (UE && UE.list) {
+      // focus layers: each tinted area in its own color; unfocused areas keep the plain relief (their color is a band
+      // drawn later), plain Pacific land is sand, ice stays ice
+      var LST = UE.list, nE = LST.length, coordM = state.blend === 'coord';
+      var tabs = coordM ? LST.map(function (u) { return coordTableFor(u.color); }) : null;
+      var labs = coordM ? null : LST.map(function (u) { var c0 = hex2rgb(u.color); return rgb2lab(c0[0], c0[1], c0[2], [0, 0, 0]); });
+      var Tc = getCoordLUT(), sandT = coordM ? coordTableFor('#CDBF9F') : null, greyT = coordM ? coordTableFor('#d8d2c4') : null;
+      var sN = state.opacity;
+      for (var u = 0; u < n; u++) {
+        var qu = u * 4; if (idx[qu + 3] < 128) continue;
+        var Bk = idx[qu + 2], kind = Bk < 50 ? 0 : Bk < 125 ? 1 : Bk < 185 ? 2 : 3;
+        if (coordM) {
+          var tu;
+          if (kind === 0) { var e = idx[qu] + idx[qu + 1] * 256 - 1; tu = tabs[e < 0 ? 0 : e >= nE ? nE - 1 : e]; }
+          else if (kind === 1) { if (base) continue; tu = greyT; }
+          else if (kind === 2) tu = sandT;
+          else tu = Tc[7];
+          var du = light ? light[u] : 128;
+          od[qu] = tu[du * 3]; od[qu + 1] = tu[du * 3 + 1]; od[qu + 2] = tu[du * 3 + 2]; od[qu + 3] = 255;
+        } else {
+          if (kind === 1 || kind === 3) continue;
+          var clU;
+          if (kind === 2) clU = labs.sand || (labs.sand = (function () { var c1 = hex2rgb('#CDBF9F'); return rgb2lab(c1[0], c1[1], c1[2], [0, 0, 0]); })());
+          else { var e2 = idx[qu] + idx[qu + 1] * 256 - 1; clU = labs[e2 < 0 ? 0 : e2 >= nE ? nE - 1 : e2]; }
+          rgb2lab(od[qu], od[qu + 1], od[qu + 2], lab);
+          lab2lin(lab[0] + (clU[0] - lab[0]) * sN * 0.3, lab[1] * (1 - sN) + clU[1] * sN * 1.15, lab[2] * (1 - sN) + clU[2] * sN * 1.15, lin);
+          od[qu] = lin2s(lin[0]); od[qu + 1] = lin2s(lin[1]); od[qu + 2] = lin2s(lin[2]);
+        }
+      }
+    } else if (state.blend === 'coord') {
       var T = getCoordLUT();
       for (var i = 0; i < n; i++) {
         var q = i * 4; if (idx[q + 3] < 128) continue;
@@ -762,7 +822,6 @@
         od[q] = t[d * 3]; od[q + 1] = t[d * 3 + 1]; od[q + 2] = t[d * 3 + 2]; od[q + 3] = 255;
       }
     } else { // natural tint: keep the image's light and texture, move its hue toward the country's color
-      if (!base) return null;
       var pal = PALETTES[state.palette].map(function (hx) { var c0 = hex2rgb(hx); return rgb2lab(c0[0], c0[1], c0[2], [0, 0, 0]); });
       var s = state.opacity;
       for (var j = 0; j < n; j++) {
@@ -799,7 +858,7 @@
     var needRaster = state.src !== 'none' && mosaics[srcKey];
     var needShade = state.shade && mosaics.shade;
     var advanced = (state.blend === 'coord' || state.blend === 'natural') && groups && countries;
-    var fpDone = false;
+    var fpDone = false, ueDone = false;
     if (!warp) lastRaster = { sig: viewSig, k: transform.k, x: transform.x, y: transform.y };
     if (!warp && (needRaster || needShade || advanced)) {
       var L = getLUT(r), baseImg = null;
@@ -808,6 +867,7 @@
       if (advanced && (state.blend === 'coord' || baseImg)) {
         if (!baseImg && (rasterCanvas.width !== L.w || rasterCanvas.height !== L.h)) { rasterCanvas.width = L.w; rasterCanvas.height = L.h; }
         applyView(); projection.precision(interacting ? 3 : 0.5); buildFramePaths(); fpDone = true;
+        UE = (state.focus && CONTS.length && FP) ? unitEntries() : null; ueDone = true;
         if (composeAdvanced(L, r, baseImg)) rasterOK = true;
       }
     }
@@ -829,7 +889,7 @@
     }
     if (!warp && interacting) frameOK = false;
     if (!fpDone) buildFramePaths();
-    UE = (state.focus && !advanced && CONTS.length && FP) ? unitEntries() : null;
+    if (!ueDone) UE = (state.focus && CONTS.length && FP) ? unitEntries() : null;
     function drawLayer(img) {
       if (warp) { c.save(); c.setTransform(DPR * warp.f, 0, 0, DPR * warp.f, DPR * warp.x, DPR * warp.y); c.drawImage(img, 0, 0, W, H); c.restore(); }
       else c.drawImage(img, 0, 0, W, H);
@@ -869,12 +929,12 @@
       c.setLineDash([3, 4]); c.strokeStyle = 'rgba(255,255,255,0.32)'; c.lineWidth = 0.6; c.stroke(); c.setLineDash([]);
     }
 
-    if (groups && state.opacity > 0 && !advanced && warp && polyOK) {
+    if (groups && state.opacity > 0 && (!advanced || UE) && warp && polyOK) {
       // moving: stretch the country colors drawn at the last stop
       c.globalCompositeOperation = state.blend === 'multiply' ? 'multiply' : 'source-over';
       drawLayer(polyCanvas);
       c.globalCompositeOperation = 'source-over';
-    } else if (groups && state.opacity > 0 && !advanced) {
+    } else if (groups && state.opacity > 0 && (!advanced || UE)) {
       var pal = PALETTES[state.palette], mainC = c;
       // country colors are painted on their own layer, kept for reuse while zooming and panning
       if (polyCanvas.width !== cv.width || polyCanvas.height !== cv.height) { polyCanvas.width = cv.width; polyCanvas.height = cv.height; }
@@ -893,6 +953,7 @@
       if (state.focus && UE) {
         // focus layers: what fills the view is tinted one level down; everything else shows only a color band inside its outline
         UE.list.forEach(function (u) {
+          if (advanced) { if (!u.tinted && !u.plain) bandStroke(u.path, u.outline, 0.85, 0.8); return; }   // fills are in the picture
           if (u.plain) { c.globalAlpha = state.opacity * 0.6; c.fillStyle = '#CDBF9F'; c.fill(u.path); return; }   // not part of a continent: plain sand
           c.fillStyle = u.color; c.strokeStyle = u.color;
           if (u.tinted) {
@@ -901,7 +962,7 @@
           } else bandStroke(u.path, u.outline, 0.85, 0.8);
         });
       }
-      for (var gi = 0; gi < 7 && !(state.focus && UE); gi++) {
+      for (var gi = 0; gi < 7 && !(state.focus && UE) && !advanced; gi++) {
         var gpath = FP.groups[gi]; if (!gpath) continue;
         c.fillStyle = pal[gi]; c.strokeStyle = pal[gi];
         if (state.style === 'full') {
@@ -1602,7 +1663,7 @@
     });
   }
   // what each piece is shown as right now: its country, its region, or its continent
-  function focusActive() { return state.focus && CONTS.length && state.blend !== 'coord' && state.blend !== 'natural'; }
+  function focusActive() { return state.focus && CONTS.length; }
   function countryShown(fi) {
     if (!focusActive()) return true;
     if (DISP.cont < 0 || DISP.sub < 0) return false;
@@ -2433,7 +2494,7 @@
     var zEq = Math.log2(2 * Math.PI * projection.scale() / 256) + 1.6; // web-map-equivalent zoom
     var viewCenter = [state.lon, state.proj === 'ortho' ? state.tilt : 0];
     var ppdNow = projection.scale() * Math.PI / 180;
-    var focusOn = state.focus && CONTS.length && countries && !(state.blend === 'coord' || state.blend === 'natural');
+    var focusOn = state.focus && CONTS.length && countries;
     var cands = labelItems.filter(function (it) {
       if (it.minZ > zEq) return false;
       if (it.minPpd && ppdNow < it.minPpd) return false;
